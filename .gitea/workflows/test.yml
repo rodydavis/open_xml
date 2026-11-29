@@ -32,9 +32,18 @@ jobs:
           submodules: recursive
 
       - name: Set up Dart SDK
-        uses: dart-lang/setup-dart@v1
+        uses: dart-lang/setup-dart@v1.7.1
         with:
           sdk: stable
+
+      - name: Install Linux C toolchain (clang/lld)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v sudo >/dev/null 2>&1; then SUDO=sudo; else SUDO=""; fi
+          $SUDO apt-get update
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang lld
 
       - name: Install dependencies
         run: dart pub get
@@ -69,9 +78,23 @@ jobs:
           submodules: recursive
 
       - name: Set up Dart SDK
-        uses: dart-lang/setup-dart@v1
+        uses: dart-lang/setup-dart@v1.7.1
         with:
           sdk: stable
+
+      - name: Install Linux toolchain and Chrome shared libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v sudo >/dev/null 2>&1; then SUDO=sudo; else SUDO=""; fi
+          $SUDO apt-get update
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            clang lld \
+            libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libgbm1 libpango-1.0-0 libcairo2
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libasound2t64 || \
+            $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libasound2
 
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
