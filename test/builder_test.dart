@@ -1,55 +1,26 @@
+import 'package:file/memory.dart';
+import 'package:open_xml/open_xml.dart';
 import 'package:test/test.dart';
-import 'package:xml/xml.dart';
-import 'package:open_xml/src/wml/wml_builder.g.dart';
-import 'package:open_xml/src/wml/wml.g.dart';
 
 void main() {
-  group('Builder Pattern', () {
-    test('Can build a Word Paragraph with Run and Text', () {
-      final builder = XmlBuilder();
-      builder.processing('xml', 'version="1.0"');
-      builder.namespace(
-        'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
-        'w',
-      );
+  group('WordDocument Builder', () {
+    test('Can build a Word Paragraph with Run and Text and round-trip', () async {
+      final fs = MemoryFileSystem();
+      final doc = await WordDocument.create(fs);
+      final p = Paragraph(styleId: 'Heading1')
+        ..addRun(Run(text: 'Hello World', bold: true, fontSize: 14));
+      doc.addParagraph(p);
 
-      // <root>
-      builder.element(
-        'root',
-        nest: () {
-          builder.w_ct_p(
-            tagName: 'p',
-            children: (b) {
-              // <w:pPr>
-              b.w_ct_ppr(
-                tagName: 'pPr',
-                children: (b) {
-                  // <w:jc w:val="center"/>
-                  b.w_ct_jc(tagName: 'jc', val: W_ST_Jc.center);
-                },
-              );
+      final outFile = fs.file('/builder_test.docx');
+      await doc.save(outFile);
+      final (isValid, messages) = await doc.validate();
+      expect(isValid, isTrue, reason: messages.join('\n'));
+      await doc.close();
 
-              // <w:r>
-              b.w_ct_r(
-                tagName: 'r',
-                children: (b) {
-                  // <w:t>Hello World</w:t>
-                  b.w_ct_text(
-                    tagName: 't',
-                    children: (b) => b.text('Hello World'),
-                  );
-                },
-              );
-            },
-          );
-        },
-      );
-
-      final xml = builder.buildDocument();
-      final expected =
-          '<?xml version="1.0"?><root><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Hello World</w:t></w:r></w:p></root>';
-
-      expect(xml.toXmlString(), equals(expected));
+      final reopened = await WordDocument.open(outFile);
+      expect(reopened.text, contains('Hello World'));
+      expect(reopened.paragraphs.first.styleId, equals('Heading1'));
+      await reopened.close();
     });
   });
 }

@@ -1,0 +1,94 @@
+name: Test
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Native (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Preserve LF line endings on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Analyze package
+        run: dart analyze lib bin test hook
+
+      - name: Run native test suite
+        run: dart test
+
+      - name: CLI smoke test (validate, unpack, pack)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SMOKE_DIR="${RUNNER_TEMP:-/tmp}/open_xml_cli_smoke"
+          rm -rf "$SMOKE_DIR"
+          mkdir -p "$SMOKE_DIR"
+          dart run open_xml:validate templates/basic.xlsx
+          dart run open_xml:unpack templates/basic.xlsx "$SMOKE_DIR/unpacked"
+          dart run open_xml:pack "$SMOKE_DIR/unpacked" "$SMOKE_DIR/repacked.xlsx"
+          dart run open_xml:validate "$SMOKE_DIR/repacked.xlsx"
+          rm -rf "$SMOKE_DIR"
+
+  web:
+    name: Web & Doc Site (ubuntu-latest)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Run web bridge tests (dart2js)
+        run: dart test -p chrome test/web_bridge_test.dart
+
+      - name: Run web bridge tests (dart2wasm)
+        run: dart test -p chrome --compiler dart2wasm test/web_bridge_test.dart
+
+      - name: Test doc_site
+        run: |
+          cd doc_site
+          dart pub get
+          dart test

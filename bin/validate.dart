@@ -1,11 +1,12 @@
 import 'dart:io' show exit, stderr;
-import 'package:archive/archive.dart';
+import 'dart:typed_data';
+
 import 'package:file/file.dart';
 import 'package:file/local.dart';
-import 'package:path/path.dart' as p;
 import 'package:open_xml/src/validate/validate.dart';
+import 'package:path/path.dart' as p;
 
-/// Command line tool to validate Office document XML files.
+/// Command line tool to validate Office document archives or unpacked directories.
 Future<void> main(List<String> args) async {
   if (args.isEmpty) {
     print(
@@ -17,10 +18,10 @@ Future<void> main(List<String> args) async {
   const fs = LocalFileSystem();
   final pathStr = args[0];
   String? originalFile;
-  bool autoRepair = false;
-  String author = 'OpenXML';
+  var autoRepair = false;
+  var author = 'OpenXML';
 
-  for (int i = 1; i < args.length; i++) {
+  for (var i = 1; i < args.length; i++) {
     if (args[i] == '--original' && i + 1 < args.length) {
       originalFile = args[++i];
     } else if (args[i] == '--auto-repair') {
@@ -31,59 +32,36 @@ Future<void> main(List<String> args) async {
   }
 
   final isDir = fs.directory(pathStr).existsSync();
-  final path = isDir ? fs.directory(pathStr) : fs.file(pathStr);
+  final target = isDir ? fs.directory(pathStr) : fs.file(pathStr);
 
-  if (!path.existsSync()) {
+  if (!target.existsSync()) {
     stderr.writeln('Error: $pathStr does not exist');
     exit(1);
   }
 
-  String fileExtension = '';
-  if (originalFile != null) {
-    fileExtension = p.extension(originalFile).toLowerCase();
-  } else if (path is File) {
-    fileExtension = p.extension(path.path).toLowerCase();
-  }
-
-  if (!const {'.docx', '.pptx', '.xlsx'}.contains(fileExtension)) {
-    stderr.writeln(
-      'Error: Cannot determine file type or unsupported type: $fileExtension',
-    );
-    exit(1);
-  }
-
-  Directory targetDir;
-  Directory? tempDir;
-  if (path is File) {
-    tempDir = fs.systemTempDirectory.createTempSync('office_validate_');
-    final bytes = path.readAsBytesSync();
-    final archive = ZipDecoder().decodeBytes(bytes);
-    for (final archiveFile in archive) {
-      if (archiveFile.isFile) {
-        final data = archiveFile.content as List<int>;
-        final extractedFile = fs.file(p.join(tempDir.path, archiveFile.name));
-        extractedFile.parent.createSync(recursive: true);
-        extractedFile.writeAsBytesSync(data);
-      }
+  if (target is File) {
+    final ext = p.extension(originalFile ?? target.path).toLowerCase();
+    if (!const {'.docx', '.pptx', '.xlsx'}.contains(ext)) {
+      stderr.writeln(
+        'Error: Cannot determine file type or unsupported type: $ext',
+      );
+      exit(1);
     }
-    targetDir = tempDir;
+    final bytes = Uint8List.fromList(await target.readAsBytes());
+    final (success, messages) = await validateBytes(bytes);
+    for (final message in messages) {
+      print(message);
+    }
+    exit(success ? 0 : 1);
   } else {
-    targetDir = path as Directory;
+    final (success, messages) = await validateDirectory(
+      target as Directory,
+      autoRepair: autoRepair,
+      author: author,
+    );
+    for (final message in messages) {
+      print(message);
+    }
+    exit(success ? 0 : 1);
   }
-
-  final (success, messages) = await validateDirectory(
-    targetDir,
-    autoRepair: autoRepair,
-    author: author,
-  );
-
-  for (final message in messages) {
-    print(message);
-  }
-
-  if (tempDir != null) {
-    tempDir.deleteSync(recursive: true);
-  }
-
-  exit(success ? 0 : 1);
 }

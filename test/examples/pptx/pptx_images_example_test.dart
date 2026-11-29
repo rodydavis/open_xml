@@ -2,7 +2,6 @@ import 'package:test/test.dart';
 import 'dart:io' as io;
 import 'package:file/local.dart';
 import 'package:open_xml/open_xml.dart';
-import 'package:open_xml/src/dml/dml.g.dart';
 
 Future<void> exampleMain() async {
   const fs = LocalFileSystem();
