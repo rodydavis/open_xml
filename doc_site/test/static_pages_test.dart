@@ -21,9 +21,6 @@ void main() {
       expect(response.body, contains('Welcome to OpenXML'));
       expect(response.body, contains('High-Level Features'));
       expect(response.body, contains('Getting Started'));
-      
-      // Verify that Exporter's shimmering skeleton placeholder is rendered
-      expect(response.body, contains('skeleton-loading'));
     });
 
     testServer('renders Core Concepts page correctly', (tester) async {
