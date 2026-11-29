@@ -107,8 +107,10 @@ jobs:
           set -euo pipefail
           CHROME_BIN="$(command -v chrome)"
           if command -v sudo >/dev/null 2>&1; then SUDO=sudo; else SUDO=""; fi
-          $SUDO ln -sf "$CHROME_BIN" /usr/local/bin/google-chrome
-          echo "CHROME_EXECUTABLE=$CHROME_BIN" >> "$GITHUB_ENV"
+          $SUDO rm -f /usr/local/bin/google-chrome
+          printf '#!/usr/bin/env bash\nexec "%s" --no-sandbox "$@"\n' "$CHROME_BIN" | $SUDO tee /usr/local/bin/google-chrome >/dev/null
+          $SUDO chmod +x /usr/local/bin/google-chrome
+          echo "CHROME_EXECUTABLE=/usr/local/bin/google-chrome" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: dart pub get
