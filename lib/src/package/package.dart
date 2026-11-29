@@ -234,6 +234,7 @@ class OoxmlPackage {
   Future<void> save(File outputFile) async {
     _log.info('Saving package to ${outputFile.path}');
     final bytes = _pkg.saveMem();
+    await outputFile.parent.create(recursive: true);
     await outputFile.writeAsBytes(bytes);
     _log.fine('Package saved successfully');
   }

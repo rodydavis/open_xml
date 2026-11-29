@@ -219,6 +219,7 @@ class Workbook {
   Future<void> save(File outputFile) async {
     _log.info('Saving Workbook to ${outputFile.path}');
     final bytes = _buildBytes();
+    await outputFile.parent.create(recursive: true);
     await outputFile.writeAsBytes(bytes);
 
     final (isValid, messages) = await validateBytes(bytes);

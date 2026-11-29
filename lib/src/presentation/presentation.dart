@@ -338,6 +338,7 @@ class Presentation {
       httpClient: httpClient,
     );
     _packageBytes = bytes;
+    await outputFile.parent.create(recursive: true);
     await outputFile.writeAsBytes(bytes);
 
     final (isValid, messages) = await validateBytes(bytes);

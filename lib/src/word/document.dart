@@ -238,6 +238,7 @@ class WordDocument {
     _log.info('Saving Word document to ${outputFile.path}');
     await _syncNewParagraphs(outputFile.fileSystem);
     final bytes = _doc.saveMem();
+    await outputFile.parent.create(recursive: true);
     await outputFile.writeAsBytes(bytes);
 
     final (isValid, messages) = await validateBytes(bytes);
