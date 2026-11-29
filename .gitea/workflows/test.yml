@@ -101,6 +101,15 @@ jobs:
         with:
           chrome-version: stable
 
+      - name: Expose google-chrome for dart test
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHROME_BIN="$(command -v chrome)"
+          if command -v sudo >/dev/null 2>&1; then SUDO=sudo; else SUDO=""; fi
+          $SUDO ln -sf "$CHROME_BIN" /usr/local/bin/google-chrome
+          echo "CHROME_EXECUTABLE=$CHROME_BIN" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: dart pub get
 
