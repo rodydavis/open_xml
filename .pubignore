@@ -1,0 +1,32 @@
+# Build & local outputs
+build/
+out/
+.dart_tool/
+.fvmrc
+scratch.dart
+
+# CI, Docker, and repo tooling
+.gitea/
+Dockerfile
+docker-compose.yml
+renovate.json
+
+# Documentation site, generated docs, skills, plural examples dir, and sample templates
+doc_site/
+docs/
+examples/
+skills/
+templates/
+
+# Non-runtime third_party assets (keep third_party/coffee/{coffee.h,coffee_impl.c})
+third_party/schemas/
+third_party/web_file_system/
+
+# Maintainer-only scripts
+tool/sync_coffee.sh
+tool/debug_pptx.dart
+tool/diff_pptx.dart
+tool/generate_example_tests.dart
+tool/generate_skills.dart
+tool/port_examples.dart
+tool/test_log.dart

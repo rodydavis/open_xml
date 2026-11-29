@@ -1,10 +1,10 @@
 # OpenXML
 
-A comprehensive Dart package for generating, parsing, and verifying Office Open XML (OOXML) documents (.docx, .xlsx, .pptx).
+A comprehensive Dart package for generating, parsing, and validating Office Open XML (OOXML) documents (`.docx`, `.xlsx`, `.pptx`), powered by the vendored ISO C99 `coffee` engine.
 
 ## Features
 
-- **Word Processing (.docx)**
+- **Word Processing (`.docx`)**
   - Create and edit documents with paragraphs and text runs.
   - Text styling (bold, italic, underline, color, font size/family).
   - Insert images and hyperlinks.
@@ -12,7 +12,7 @@ A comprehensive Dart package for generating, parsing, and verifying Office Open 
   - **Convert Markdown to Docx**.
   - **Parse existing Docx files** to extract text and structure.
 
-- **Spreadsheets (.xlsx)**
+- **Spreadsheets (`.xlsx`)**
   - Create multi-sheet workbooks.
   - Add rows and cells with typed values (text, numbers, boolean, date).
   - Support for **Formulas** and shared strings.
@@ -20,7 +20,7 @@ A comprehensive Dart package for generating, parsing, and verifying Office Open 
   - **Convert JSON, CSV, and SQLite data to Excel**.
   - **Parse existing Xlsx files** to read data.
 
-- **Presentations (.pptx)**
+- **Presentations (`.pptx`)**
   - Create presentations with custom slides.
   - Support for text, images, and shapes.
   - Edit slide background (solid colors, images).
@@ -28,20 +28,72 @@ A comprehensive Dart package for generating, parsing, and verifying Office Open 
   - **Convert Markdown to PowerPoint slides**.
   - **Type-safe generation from Templates** (bind data to existing slide layouts).
 
+- **ISO/IEC 29500-4 Validation**
+  - Table-driven XSD + OPC package validation via `validateBytes`, `validateDirectory`, and the `open_xml:validate` CLI.
+
+## Platform Support
+
+`open_xml` uses Dart Native Assets (`hook/build.dart`) to compile the vendored ISO C99 `coffee` engine on native platforms and ships `assets/coffee.wasm` for browsers:
+
+| Platform | Backend | Notes |
+| --- | --- | --- |
+| **macOS** (`arm64`, `x86_64`) | Native Assets (C99 FFI) | Compiled automatically by `dart` / `flutter` |
+| **iOS** (`arm64`, simulator) | Native Assets (C99 FFI) | Compiled automatically by Flutter |
+| **Android** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | Native Assets (C99 FFI) | 16 KB ELF page-size compatible |
+| **Linux** (`x86_64`, `arm64`) | Native Assets (C99 FFI) | Requires standard C toolchain (`clang`/`gcc`) |
+| **Windows** (`x64`, `arm64`) | Native Assets (C11 FFI) | Requires MSVC / Clang toolchain |
+| **Web** (`dart2js`, `dart2wasm`) | WebAssembly (`assets/coffee.wasm`) | Pure `dart:js_interop`, zero JS dependencies |
+| **Flutter** (Mobile, Desktop, Web) | Native Assets + WASM | Works with `package:file` (`LocalFileSystem`, `MemoryFileSystem`) |
+
+Requires Dart SDK `^3.10.0`.
+
 ## Getting Started
 
 Add `open_xml` to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  open_xml: ^0.1.0
+  open_xml: ^1.0.0
 ```
+
+### Web & Flutter Web Setup (`coffee.wasm`)
+
+On native platforms (`macOS`, `iOS`, `Android`, `Linux`, `Windows`), `ensureCoffeeInitialized()` is a no-op and Native Assets are loaded automatically.
+
+On Web (`dart2js` and `dart2wasm`), `open_xml` automatically loads `coffee.wasm` on first use by checking these URLs in order:
+
+1. `assets/coffee.wasm`
+2. `assets/packages/open_xml/assets/coffee.wasm` (standard Flutter Web asset bundle path)
+
+For Flutter Web apps, declare the package asset in your app's `pubspec.yaml` (or serve `assets/coffee.wasm` from your web root):
+
+```yaml
+flutter:
+  assets:
+    - packages/open_xml/assets/coffee.wasm
+```
+
+You can also initialize explicitly with a custom URL, `Uint8List`, or `ByteBuffer` (for example, from a CDN or `rootBundle.load`) before calling document APIs:
+
+```dart
+import 'package:open_xml/open_xml.dart';
+
+Future<void> initWeb() async {
+  // Auto-detects assets/coffee.wasm or assets/packages/open_xml/assets/coffee.wasm
+  await ensureCoffeeInitialized();
+
+  // Or pass a custom URL / Uint8List / ByteBuffer:
+  // await ensureCoffeeInitialized('/static/coffee.wasm');
+}
+```
+
+Errors from the native or WASM engine throw `CoffeeException`.
 
 ## Usage
 
-### Word (.docx)
+### Word (`.docx`)
 
-Create a simple document with styled text, images, and hyperlinks.
+Create a simple document with styled text and hyperlinks:
 
 ```dart
 import 'package:open_xml/open_xml.dart';
@@ -64,8 +116,6 @@ Future<void> main() async {
       ..addHyperlink(
         'Visit Pub.dev',
         'https://pub.dev',
-        // Optional styling
-        // bold: true,
       ),
   );
 
@@ -73,9 +123,9 @@ Future<void> main() async {
 }
 ```
 
-### Spreadsheet (.xlsx)
+### Spreadsheet (`.xlsx`)
 
-Create a spreadsheet, add data, and use formulas.
+Create a spreadsheet, add data, and use formulas:
 
 ```dart
 import 'package:open_xml/open_xml.dart';
@@ -98,7 +148,7 @@ Future<void> main() async {
     ..addCell('Apples')
     ..addCell(1.20)
     ..addCell(50)
-    ..addCell('', formula: 'B2*C2'); // Formula
+    ..addCell('', formula: 'B2*C2');
 
   sheet.addRow()
     ..addCell('Oranges')
@@ -110,9 +160,9 @@ Future<void> main() async {
 }
 ```
 
-### PowerPoint (.pptx)
+### PowerPoint (`.pptx`)
 
-Create a presentation with slides, text, and notes.
+Create a presentation with slides, text, and speaker notes:
 
 ```dart
 import 'package:file/local.dart';
@@ -132,29 +182,41 @@ Future<void> main() async {
 }
 ```
 
+## CLI Commands
+
+`open_xml` ships command-line utilities for validating, unpacking, and repacking OOXML archives:
+
+```bash
+# Validate a .docx, .xlsx, .pptx archive or unpacked directory (ISO/IEC 29500-4 XSD + OPC)
+dart run open_xml:validate path/to/file.docx
+dart run open_xml:validate path/to/unpacked_dir --auto-repair
+
+# Unpack an OOXML archive into a directory (with optional DOCX run merging & redline simplification)
+dart run open_xml:unpack path/to/file.docx out/unpacked
+dart run open_xml:unpack path/to/file.docx out/unpacked --merge-runs false --simplify-redlines false
+
+# Repack a directory back into a .docx, .xlsx, or .pptx archive
+dart run open_xml:pack out/unpacked path/to/repacked.docx
+```
+
 ## Advanced Features
 
 ### Type-Safe Slides from Templates
 
-You can use an existing `.pptx` file as a template and generate type-safe Dart bindings for it. This allows you to fill in placeholders defined in your master slides (e.g., Title, Body, Date) without guessing generic indices.
-
-**1. Create a binding generator script:**
+You can use an existing `.pptx` file as a template and generate type-safe Dart bindings for it:
 
 ```bash
-dart run open_xml:pptx_type_generator --input templates/company_theme.pptx --output lib/theme_bindings.dart --class-name ThemePresentation
+dart run tool/pptx_type_generator.dart --input templates/company_theme.pptx --output lib/theme_bindings.dart --class-name ThemePresentation
 ```
-
-**2. Use the generated bindings:**
 
 ```dart
 import 'package:open_xml/open_xml.dart';
 import 'lib/theme_bindings.dart';
 
-void main() async {
+Future<void> main() async {
   final pres = await Presentation.open(fs.file('templates/company_theme.pptx'));
   final myPres = ThemePresentation(pres);
 
-  // Typesafe method generated from the "Title and Content" layout in the template
   myPres.addTitleAndContentSlide(
     title: 'Quarterly Review'.toTextRun(),
     content: 'Revenue is up 20%'.toTextRun(),
@@ -164,57 +226,27 @@ void main() async {
 }
 ```
 
-### Markdown conversion
+### Markdown Conversion & Data Converters
 
-The package supports converting Markdown content directly into office documents.
+- **Markdown to Docx / PPTX**: Convert headings, lists, code blocks, and formatting into Word documents or PowerPoint slides.
+- **Data Converters**: Import CSV, JSON, and SQLite query results directly into Excel worksheets (see `examples/`).
 
-*   **Markdown to Docx**: Converts headers, lists, code blocks, and formatting to Word elements.
-*   **Markdown to PPTX**: Splits content by headings into separate slides.
+## Maintainers: Syncing Vendored `coffee`
 
-### Data Converters
-
-Utility methods are available to integrate with common data sources:
-
-*   `csv_to_xlsx_example.dart`: Import CSV data into worksheets.
-*   `xlsx_json_example.dart`: Convert JSON lists to rows.
-*   `xlsx_sqlite_example.dart`: Query a SQLite database and stream results directly to an Excel sheet.
-
-## AI Agent Skills
-
-The `open_xml` package includes pre-generated [AI Agent Skills](skills) designed to give LLMs and AI coding assistants exhaustive context, guides, and examples.
-These skills are grouped by functionality:
-* `open-xml-package`: Comprehensive overview of the package, including links to all guides.
-* `open-xml-docx`: Specific skill containing all Word Document examples and docs.
-* `open-xml-xlsx`: Specific skill containing all Spreadsheet examples and docs.
-* `open-xml-pptx`: Specific skill containing all Presentation examples and docs.
-
-You can point your agent to the `skills/` directory to instantly load full context on how to write code for `open_xml`.
-
-Or install with [skills.sh](https://skills.sh):
+To refresh the vendored `third_party/coffee/coffee.h` and `assets/coffee.wasm` from a sibling `../coffee` checkout (after running `make amalgamate` and `make wasm` in `../coffee`):
 
 ```bash
-npx skills add rodydavis/open_xml
+bash tool/sync_coffee.sh
+# Or specify a custom coffee checkout path:
+bash tool/sync_coffee.sh /path/to/coffee
 ```
 
-## Documentation
+## Documentation & Examples
 
-Detailed guides and API overviews are available in the [docs/](docs) directory:
-* [Core Concepts](docs/open_xml_core.md)
-* [Word Documents (.docx)](docs/open_xml_docx.md)
-* [Spreadsheets (.xlsx)](docs/open_xml_xlsx.md)
-* [Presentations (.pptx)](docs/open_xml_pptx.md)
+Detailed guides and examples are available in the repository:
 
-## Examples
-
-We provide heavily-documented examples for each file type in the [docs/examples/](docs/examples) directory:
-
-*   [**Word Examples**](docs/examples/docx): Images, Comments, Markdown import/export.
-*   [**Excel Examples**](docs/examples/xlsx): SQLite export, JSON export, Internal links.
-*   [**PowerPoint Examples**](docs/examples/pptx): Images, Backgrounds, Markdown import, Media parsing.
-
-To run examples:
-
-```bash
-cd examples
-./run_all.sh
-```
+- [Core Concepts](https://github.com/rodydavis/open_xml/blob/main/docs/open_xml_core.md)
+- [Word Documents (.docx)](https://github.com/rodydavis/open_xml/blob/main/docs/open_xml_docx.md)
+- [Spreadsheets (.xlsx)](https://github.com/rodydavis/open_xml/blob/main/docs/open_xml_xlsx.md)
+- [Presentations (.pptx)](https://github.com/rodydavis/open_xml/blob/main/docs/open_xml_pptx.md)
+- [AI Agent Skills](https://github.com/rodydavis/open_xml/tree/main/skills) (`npx skills add rodydavis/open_xml`)

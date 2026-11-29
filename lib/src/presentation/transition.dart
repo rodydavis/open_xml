@@ -1,72 +1,80 @@
-import 'package:open_xml/src/pml/pml.g.dart';
-import 'package:open_xml/src/pml/pml_builder.g.dart';
-import 'package:xml/xml.dart';
+import 'package:open_xml/src/shared/enums.dart';
 
-export 'package:open_xml/src/pml/pml.g.dart'
+export 'package:open_xml/src/shared/enums.dart'
     show
+        TransitionSpeed,
+        TransitionSideDirection,
+        TransitionCornerDirection,
+        TransitionInOutDirection,
+        TransitionDirection,
+        TlTriggerEvent,
+        // ignore: deprecated_member_use_from_same_package
         P_ST_TransitionSpeed,
+        // ignore: deprecated_member_use_from_same_package
         P_ST_TransitionSideDirectionType,
+        // ignore: deprecated_member_use_from_same_package
         P_ST_TransitionCornerDirectionType,
+        // ignore: deprecated_member_use_from_same_package
         P_ST_TransitionInOutDirectionType,
+        // ignore: deprecated_member_use_from_same_package
         P_ST_Direction,
+        // ignore: deprecated_member_use_from_same_package
         P_ST_TLTriggerEvent;
 
 /// Base class for all slide transitions.
 abstract class SlideTransition {
-  final P_ST_TransitionSpeed? speed;
+  final TransitionSpeed? speed;
   final bool? advanceOnClick;
-  final int?
-  advanceAfterTime; // in milliseconds? No, XML usually expects specific format.
-  // Actually, p:transition advTm is in milliseconds? P_CT_SlideTransition says `int? advTm`.
-  // Schema says: "Specifies the time, in milliseconds, that the slide is shown before automatically advancing."
+
+  /// Time in milliseconds that the slide is shown before automatically advancing.
+  final int? advanceAfterTime;
 
   SlideTransition({this.speed, this.advanceOnClick, this.advanceAfterTime});
 
-  void build(XmlBuilder builder) {
-    builder.p_ct_slidetransition(
-      tagName: 'transition',
-      spd: speed,
-      advClick: advanceOnClick,
-      advTm: advanceAfterTime,
-      children: (b) {
-        _buildSpecific(b);
-      },
-    );
-  }
+  /// Maps this transition to a `coffee_pptx_transition_kind` ordinal.
+  int get coffeeTransitionKind;
 
-  void _buildSpecific(XmlBuilder builder);
+  /// Maps [speed] to a `coffee_pptx_transition_speed` ordinal
+  /// (`0` = fast, `1` = med, `2` = slow).
+  int get coffeeSpeed {
+    switch (speed) {
+      case TransitionSpeed.fast:
+        return 0;
+      case TransitionSpeed.slow:
+        return 2;
+      case TransitionSpeed.med:
+      case null:
+        return 1;
+    }
+  }
 }
 
 // --- Directional Transitions (Left, Up, Right, Down) ---
 
 class PushTransition extends SlideTransition {
-  final P_ST_TransitionSideDirectionType direction;
+  final TransitionSideDirection direction;
   PushTransition({
-    this.direction = P_ST_TransitionSideDirectionType.l,
+    this.direction = TransitionSideDirection.l,
     super.speed,
     super.advanceOnClick,
     super.advanceAfterTime,
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_sidedirectiontransition(tagName: 'push', dir: direction);
-  }
+  int get coffeeTransitionKind => 2; // COFFEE_PPTX_TRANS_PUSH
 }
 
 class WipeTransition extends SlideTransition {
-  final P_ST_TransitionSideDirectionType direction;
+  final TransitionSideDirection direction;
   WipeTransition({
-    this.direction = P_ST_TransitionSideDirectionType.l,
+    this.direction = TransitionSideDirection.l,
     super.speed,
     super.advanceOnClick,
     super.advanceAfterTime,
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_sidedirectiontransition(tagName: 'wipe', dir: direction);
-  }
+  int get coffeeTransitionKind => 3; // COFFEE_PPTX_TRANS_WIPE
 }
 
 // --- Corner / 8-Direction Transitions ---
@@ -75,89 +83,73 @@ class CoverTransition extends SlideTransition {
   CoverTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_eightdirectiontransition(tagName: 'cover');
-  }
+  int get coffeeTransitionKind => 6; // COFFEE_PPTX_TRANS_COVER
 }
 
 class PullTransition extends SlideTransition {
   PullTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_eightdirectiontransition(tagName: 'pull');
-  }
+  int get coffeeTransitionKind => 6; // COFFEE_PPTX_TRANS_COVER
 }
 
 // --- Orientation Transitions (Horizontal/Vertical) ---
 
 class SplitTransition extends SlideTransition {
-  final P_ST_Direction orientation;
-  final P_ST_TransitionInOutDirectionType direction;
+  final TransitionDirection orientation;
+  final TransitionInOutDirection direction;
 
   SplitTransition({
-    this.orientation = P_ST_Direction.vert,
-    this.direction = P_ST_TransitionInOutDirectionType.out,
+    this.orientation = TransitionDirection.vert,
+    this.direction = TransitionInOutDirection.out,
     super.speed,
     super.advanceOnClick,
     super.advanceAfterTime,
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_splittransition(
-      tagName: 'split',
-      orient: orientation,
-      dir: direction,
-    );
-  }
+  int get coffeeTransitionKind => 4; // COFFEE_PPTX_TRANS_SPLIT
 }
 
 class BlindsTransition extends SlideTransition {
-  final P_ST_Direction orientation;
+  final TransitionDirection orientation;
   BlindsTransition({
-    this.orientation = P_ST_Direction.vert,
+    this.orientation = TransitionDirection.vert,
     super.speed,
     super.advanceOnClick,
     super.advanceAfterTime,
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_orientationtransition(tagName: 'blinds', dir: orientation);
-  }
+  int get coffeeTransitionKind => 3; // COFFEE_PPTX_TRANS_WIPE
 }
 
 class CheckerTransition extends SlideTransition {
-  final P_ST_Direction orientation;
+  final TransitionDirection orientation;
   CheckerTransition({
-    this.orientation = P_ST_Direction.vert,
+    this.orientation = TransitionDirection.vert,
     super.speed,
     super.advanceOnClick,
     super.advanceAfterTime,
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_orientationtransition(tagName: 'checker', dir: orientation);
-  }
+  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
 }
 
 // --- In/Out Transitions ---
 
 class ZoomTransition extends SlideTransition {
-  final P_ST_TransitionInOutDirectionType direction;
+  final TransitionInOutDirection direction;
   ZoomTransition({
-    this.direction = P_ST_TransitionInOutDirectionType.out,
+    this.direction = TransitionInOutDirection.out,
     super.speed,
     super.advanceOnClick,
     super.advanceAfterTime,
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_inouttransition(tagName: 'zoom', dir: direction);
-  }
+  int get coffeeTransitionKind => 8; // COFFEE_PPTX_TRANS_ZOOM
 }
 
 // --- Optional Black Transitions ---
@@ -172,12 +164,7 @@ class FadeTransition extends SlideTransition {
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_optionalblacktransition(
-      tagName: 'fade',
-      thruBlk: throughBlack,
-    );
-  }
+  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
 }
 
 class CutTransition extends SlideTransition {
@@ -190,17 +177,16 @@ class CutTransition extends SlideTransition {
   });
 
   @override
-  void _buildSpecific(XmlBuilder builder) {
-    builder.p_ct_optionalblacktransition(tagName: 'cut', thruBlk: throughBlack);
-  }
+  int get coffeeTransitionKind => 5; // COFFEE_PPTX_TRANS_CUT
 }
 
 // --- Simple Empty Transitions ---
 
 class CircleTransition extends SlideTransition {
   CircleTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:circle');
+  int get coffeeTransitionKind => 7; // COFFEE_PPTX_TRANS_WHEEL
 }
 
 class DissolveTransition extends SlideTransition {
@@ -209,8 +195,9 @@ class DissolveTransition extends SlideTransition {
     super.advanceOnClick,
     super.advanceAfterTime,
   });
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:dissolve');
+  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
 }
 
 class NewsflashTransition extends SlideTransition {
@@ -219,26 +206,30 @@ class NewsflashTransition extends SlideTransition {
     super.advanceOnClick,
     super.advanceAfterTime,
   });
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:newsflash');
+  int get coffeeTransitionKind => 8; // COFFEE_PPTX_TRANS_ZOOM
 }
 
 class PlusTransition extends SlideTransition {
   PlusTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:plus');
+  int get coffeeTransitionKind => 4; // COFFEE_PPTX_TRANS_SPLIT
 }
 
 class RandomTransition extends SlideTransition {
   RandomTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:random');
+  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
 }
 
 class WedgeTransition extends SlideTransition {
   WedgeTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:wedge');
+  int get coffeeTransitionKind => 7; // COFFEE_PPTX_TRANS_WHEEL
 }
 
 class DiamondTransition extends SlideTransition {
@@ -247,6 +238,7 @@ class DiamondTransition extends SlideTransition {
     super.advanceOnClick,
     super.advanceAfterTime,
   });
+
   @override
-  void _buildSpecific(XmlBuilder builder) => builder.element('p:diamond');
+  int get coffeeTransitionKind => 8; // COFFEE_PPTX_TRANS_ZOOM
 }

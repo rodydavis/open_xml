@@ -1,12 +1,23 @@
+import 'dart:convert';
 import 'dart:io';
-import 'package:args/args.dart';
-import 'package:archive/archive.dart';
-import 'package:code_builder/code_builder.dart';
-import 'package:dart_style/dart_style.dart';
-import 'package:path/path.dart' as p;
-import 'package:recase/recase.dart';
+import 'dart:typed_data';
 
-void main(List<String> arguments) async {
+import 'package:args/args.dart';
+import 'package:open_xml/src/coffee/coffee_bridge.dart';
+import 'package:path/path.dart' as p;
+
+String _toPascalCase(String input) {
+  final words = input
+      .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), ' ')
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty);
+  return words
+      .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
+      .join();
+}
+
+Future<void> main(List<String> arguments) async {
   final parser = ArgParser()
     ..addOption('input', abbr: 'i', help: 'Path to the input .pptx file')
     ..addOption('output', abbr: 'o', help: 'Path to the output .dart file')
@@ -23,14 +34,9 @@ void main(List<String> arguments) async {
 
   final inputPath = argResults['input'] as String;
   final outputPath = argResults['output'] as String;
-  String className;
-
-  if (argResults.wasParsed('class-name')) {
-    className = argResults['class-name'] as String;
-  } else {
-    final basename = p.basenameWithoutExtension(inputPath);
-    className = '${ReCase(basename).pascalCase}Presentation';
-  }
+  final className = argResults.wasParsed('class-name')
+      ? argResults['class-name'] as String
+      : '${_toPascalCase(p.basenameWithoutExtension(inputPath))}Presentation';
 
   final inputFile = File(inputPath);
   if (!inputFile.existsSync()) {
@@ -42,33 +48,33 @@ void main(List<String> arguments) async {
   print('  Input: $inputPath');
   print('  Output: $outputPath');
 
-  final bytes = inputFile.readAsBytesSync();
-  final archive = ZipDecoder().decodeBytes(bytes);
-
+  await ensureCoffeeInitialized();
+  final bytes = Uint8List.fromList(inputFile.readAsBytesSync());
+  final pkg = CoffeePackage.openMem(bytes);
   final layouts = <LayoutInfo>[];
 
-  for (final file in archive) {
-    if (file.name.startsWith('ppt/slideLayouts/slideLayout') &&
-        file.name.endsWith('.xml')) {
-      final content = String.fromCharCodes(file.content as List<int>);
+  try {
+    for (final rawPath in pkg.partPaths) {
+      final rel = rawPath.startsWith('/') ? rawPath.substring(1) : rawPath;
+      if (!rel.startsWith('ppt/slideLayouts/slideLayout') ||
+          !rel.endsWith('.xml')) {
+        continue;
+      }
 
+      final content = utf8.decode(pkg.readPart(rawPath), allowMalformed: true);
       final nameMatch = RegExp(
         r'<p:cSld[^>]*name="([^"]+)"',
       ).firstMatch(content);
       var layoutName = nameMatch?.group(1);
-
       if (layoutName == null || layoutName.isEmpty) {
-        layoutName = p.basenameWithoutExtension(file.name);
+        layoutName = p.basenameWithoutExtension(rel);
       }
 
       final placeholders = <PlaceholderInfo>[];
-      final phMatches = RegExp(r'<p:ph[^>]*>').allMatches(content);
-
-      for (final match in phMatches) {
+      for (final match in RegExp(r'<p:ph[^>]*>').allMatches(content)) {
         final tag = match.group(0)!;
         final type = _getAttribute(tag, 'type');
         final idx = _getAttribute(tag, 'idx');
-
         if (type != null) {
           placeholders.add(
             PlaceholderInfo(
@@ -79,208 +85,117 @@ void main(List<String> arguments) async {
         }
       }
 
-      print('  Found Layout: "$layoutName" (${file.name})');
+      print('  Found Layout: "$layoutName" ($rel)');
       layouts.add(
         LayoutInfo(
-          filename: p.basename(file.name),
+          filename: p.basename(rel),
           name: layoutName,
           placeholders: placeholders,
         ),
       );
     }
+  } finally {
+    pkg.close();
   }
 
-  final library = Library((b) {
-    b.directives.add(Directive.import('package:open_xml/open_xml.dart'));
+  final buf = StringBuffer()
+    ..writeln("import 'package:open_xml/open_xml.dart';")
+    ..writeln()
+    ..writeln('extension type $className(Presentation presentation) {');
 
-    // Add extension type
-    b.body.add(
-      ExtensionType((e) {
-        e.name = className;
-        e.representationDeclaration = RepresentationDeclaration((r) {
-          r.name = 'presentation';
-          r.declaredRepresentationType = refer('Presentation');
-        });
+  for (final layout in layouts) {
+    final sanitized = layout.name.replaceAll(RegExp(r'[^a-zA-Z0-9 ]'), '');
+    final methodName = 'add${_toPascalCase(sanitized)}Slide';
+    final usedParamNames = <String>{};
+    final params = <String>[];
+    final body = <String>[
+      "    final slide = presentation.addSlide(layout: '${layout.name}');",
+    ];
 
-        // Generate methods for each layout
-        for (final layout in layouts) {
-          final sanitizedDataName = layout.name.replaceAll(
-            RegExp(r'[^a-zA-Z0-9 ]'),
-            '',
-          );
-          final methodName = 'add${ReCase(sanitizedDataName).pascalCase}Slide';
+    for (final ph in layout.placeholders) {
+      String paramName;
+      String paramType;
+      switch (ph.type) {
+        case 'title':
+        case 'ctrTitle':
+        case 'subTitle':
+          paramName = ph.type == 'ctrTitle' ? 'title' : ph.type;
+          paramType = 'TextRun';
+        case 'body':
+          paramName = 'bullets';
+          paramType = 'List<TextRun>';
+        case 'pic':
+          paramName = 'image';
+          paramType = 'ImageReference';
+        case 'dt':
+        case 'sldNum':
+        case 'ftr':
+          continue;
+        default:
+          paramName = ph.type;
+          paramType = 'TextRun';
+      }
 
-          e.methods.add(
-            Method((m) {
-              m.name = methodName;
-              m.returns = refer('Slide');
-
-              final usedParamNames = <String>{};
-              final bodyStatements = <Code>[];
-
-              bodyStatements.add(
-                Code(
-                  "final slide = presentation.addSlide(layout: '${layout.name}');",
-                ),
-              );
-
-              for (final ph in layout.placeholders) {
-                String paramName;
-                Reference paramType;
-
-                switch (ph.type) {
-                  case 'title':
-                  case 'ctrTitle':
-                  case 'subTitle':
-                    paramName = ph.type == 'ctrTitle' ? 'title' : ph.type;
-                    paramType = refer('TextRun');
-                    break;
-                  case 'body':
-                    paramName = 'bullets';
-                    paramType = refer('List<TextRun>');
-                    break;
-                  case 'pic':
-                    paramName = 'image';
-                    paramType = refer('ImageReference');
-                    break;
-                  case 'dt':
-                  case 'sldNum':
-                  case 'ftr':
-                    continue;
-                  default:
-                    paramName = ph.type;
-                    paramType = refer('TextRun');
-                }
-
-                if (usedParamNames.contains(paramName)) {
-                  int counter = 2;
-                  while (usedParamNames.contains('$paramName$counter')) {
-                    counter++;
-                  }
-                  paramName = '$paramName$counter';
-                }
-                usedParamNames.add(paramName);
-
-                m.optionalParameters.add(
-                  Parameter((p) {
-                    p.name = paramName;
-                    p.type = paramType;
-                    p.named = true;
-                    p.required = true;
-                  }),
-                );
-
-                // Body builder logic
-                if (ph.type == 'title' ||
-                    ph.type == 'ctrTitle' ||
-                    ph.type == 'subTitle') {
-                  final boxName = 'titleBox_$paramName';
-                  bodyStatements.add(
-                    Code('''
-                    final $boxName = SlideTextBox(
-                      placeholderType: '${ph.type}',
-                      ${ph.idx != null ? 'placeholderIdx: ${ph.idx},' : ''}
-                    );
-                    $boxName.addRun($paramName);
-                    slide.elements.add($boxName);
-                  '''),
-                  );
-                } else if (ph.type == 'body') {
-                  final boxName = 'bodyBox_$paramName';
-                  bodyStatements.add(
-                    Code('''
-                   final $boxName = SlideTextBox(
-                     placeholderType: 'body',
-                     ${ph.idx != null ? 'placeholderIdx: ${ph.idx},' : ''}
-                   );
-                   for (final val in $paramName) {
-                     $boxName.addRun(val);
-                   }
-                   slide.elements.add($boxName);
-                 '''),
-                  );
-                } else if (ph.type == 'pic') {
-                  bodyStatements.add(
-                    Code('''
-                   slide.elements.add(SlideImage(
-                     path: $paramName.path,
-                     placeholderType: 'pic',
-                     ${ph.idx != null ? 'placeholderIdx: ${ph.idx},' : ''}
-                   ));
-                 '''),
-                  );
-                }
-              }
-
-              bodyStatements.add(Code('return slide;'));
-              m.body = Block((b) => b.statements.addAll(bodyStatements));
-            }),
-          );
+      if (usedParamNames.contains(paramName)) {
+        var counter = 2;
+        while (usedParamNames.contains('$paramName$counter')) {
+          counter++;
         }
-      }),
-    );
+        paramName = '$paramName$counter';
+      }
+      usedParamNames.add(paramName);
+      params.add('required $paramType $paramName');
 
-    // Helper classes
-    b.body.add(
-      Class((c) {
-        c.name = 'ImageReference';
-        c.fields.add(
-          Field((f) {
-            f.name = 'path';
-            f.type = refer('String');
-            f.modifier = FieldModifier.final$;
-          }),
+      final idxLine = ph.idx != null ? 'placeholderIdx: ${ph.idx}, ' : '';
+      if (ph.type == 'title' ||
+          ph.type == 'ctrTitle' ||
+          ph.type == 'subTitle') {
+        body.add(
+          "    final titleBox_$paramName = SlideTextBox(placeholderType: '${ph.type}', $idxLine);",
         );
-        c.constructors.add(
-          Constructor((ctor) {
-            ctor.requiredParameters.add(
-              Parameter((p) {
-                p.name = 'path';
-                p.toThis = true;
-              }),
-            );
-          }),
+        body.add('    titleBox_$paramName.addRun($paramName);');
+        body.add('    slide.elements.add(titleBox_$paramName);');
+      } else if (ph.type == 'body') {
+        body.add(
+          "    final bodyBox_$paramName = SlideTextBox(placeholderType: 'body', $idxLine);",
         );
-      }),
-    );
-
-    b.body.add(
-      Extension((e) {
-        e.name = 'StringToImageRef';
-        e.on = refer('String');
-        e.methods.add(
-          Method((m) {
-            m.name = 'toImageReference';
-            m.returns = refer('ImageReference');
-            m.body = Code('return ImageReference(this);');
-          }),
+        body.add('    for (final val in $paramName) {');
+        body.add('      bodyBox_$paramName.addRun(val);');
+        body.add('    }');
+        body.add('    slide.elements.add(bodyBox_$paramName);');
+      } else if (ph.type == 'pic') {
+        body.add(
+          "    slide.elements.add(SlideImage(path: $paramName.path, placeholderType: 'pic', $idxLine));",
         );
-      }),
-    );
+      }
+    }
 
-    // Helper extension for TextRun
-    b.body.add(
-      Extension((e) {
-        e.name = 'StringToTextRun';
-        e.on = refer('String');
-        e.methods.add(
-          Method((m) {
-            m.name = 'toTextRun';
-            m.returns = refer('TextRun');
-            m.body = Code('return TextRun(text: this);');
-          }),
-        );
-      }),
-    );
-  });
+    body.add('    return slide;');
+    final paramList = params.isEmpty ? '' : '{${params.join(', ')}}';
+    buf
+      ..writeln('  Slide $methodName($paramList) {')
+      ..writeln(body.join('\n'))
+      ..writeln('  }')
+      ..writeln();
+  }
 
-  final emitter = DartEmitter(allocator: Allocator.simplePrefixing());
-  final source = library.accept(emitter).toString();
-  final formatted = DartFormatter(
-    languageVersion: DartFormatter.latestLanguageVersion,
-  ).format(source);
+  buf
+    ..writeln('}')
+    ..writeln()
+    ..writeln('class ImageReference {')
+    ..writeln('  final String path;')
+    ..writeln('  ImageReference(this.path);')
+    ..writeln('}')
+    ..writeln()
+    ..writeln('extension StringToImageRef on String {')
+    ..writeln('  ImageReference toImageReference() => ImageReference(this);')
+    ..writeln('}')
+    ..writeln()
+    ..writeln('extension StringToTextRun on String {')
+    ..writeln('  TextRun toTextRun() => TextRun(text: this);')
+    ..writeln('}');
 
-  File(outputPath).writeAsStringSync(formatted);
+  File(outputPath).writeAsStringSync(buf.toString());
   print('Generated $outputPath');
 }
 

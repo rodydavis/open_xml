@@ -30,7 +30,7 @@ void main() {
       await pres.save(fs.file(outputPath));
 
       // Compare the two PPTX files structurally
-      expectPptxMatches(outputPath, goldenPath, ignoreIds: true);
+      await expectPptxMatches(outputPath, goldenPath, ignoreIds: true);
 
       // Cleanup
       if (File(outputPath).existsSync()) {

@@ -1,10 +1,12 @@
 import 'dart:io';
-import 'package:archive/archive_io.dart';
-import 'package:path/path.dart' as p;
-import 'package:xml/xml.dart';
+import 'dart:typed_data';
 
-/// Pack a directory into a DOCX, PPTX, or XLSX file.
-(int?, String) pack(String inputDirectory, String outputFile) {
+import 'package:open_xml/src/coffee/coffee_bridge.dart';
+import 'package:open_xml/src/package/package.dart';
+import 'package:path/path.dart' as p;
+
+/// Pack a directory into a DOCX, PPTX, or XLSX file using `CoffeePackage`.
+Future<(int?, String)> pack(String inputDirectory, String outputFile) async {
   final inputDir = Directory(inputDirectory);
   final outputPath = File(outputFile);
   final suffix = p.extension(outputFile).toLowerCase();
@@ -17,101 +19,39 @@ import 'package:xml/xml.dart';
     return (null, 'Error: $outputFile must be a .docx, .pptx, or .xlsx file');
   }
 
+  await ensureCoffeeInitialized();
+  final pkg = CoffeePackage.createBlank();
   try {
-    final tempDir = Directory.systemTemp.createTempSync('office_pack_');
-    final tempContentDir = Directory(p.join(tempDir.path, 'content'));
-    _copyDirectorySync(inputDir, tempContentDir);
-
-    final filesToCondense = <File>[];
-    for (var entity in tempContentDir.listSync(recursive: true)) {
-      if (entity is File) {
-        final ext = p.extension(entity.path).toLowerCase();
-        if (ext == '.xml' || ext == '.rels') {
-          filesToCondense.add(entity);
-        }
-      }
-    }
-
-    for (var xmlFile in filesToCondense) {
-      _condenseXml(xmlFile);
+    for (final entity in inputDir.listSync(recursive: true)) {
+      if (entity is! File) continue;
+      final name = p.basename(entity.path);
+      if (name == '.DS_Store') continue;
+      final rel = p
+          .relative(entity.path, from: inputDir.path)
+          .replaceAll(r'\', '/');
+      if (rel == '[Content_Types].xml') continue;
+      final norm = normalizeOpcPartPath(rel);
+      final bytes = Uint8List.fromList(entity.readAsBytesSync());
+      pkg.putPart(norm, inferPartContentType(norm), bytes);
     }
 
     outputPath.parent.createSync(recursive: true);
-
-    final archive = Archive();
-    for (var entity in tempContentDir.listSync(recursive: true)) {
-      if (entity is File) {
-        final relativePath = p.relative(entity.path, from: tempContentDir.path);
-        final zipPath = relativePath.replaceAll('\\', '/');
-        final bytes = entity.readAsBytesSync();
-        archive.addFile(ArchiveFile(zipPath, bytes.length, bytes));
-      }
-    }
-
-    final zipData = ZipEncoder().encode(archive);
-
-    outputPath.writeAsBytesSync(zipData);
-    tempDir.deleteSync(recursive: true);
-
+    outputPath.writeAsBytesSync(pkg.saveMem());
     return (null, 'Successfully packed ${inputDir.path} to $outputFile');
   } catch (e) {
     return (null, 'Error packing: $e');
+  } finally {
+    pkg.close();
   }
 }
 
-void _copyDirectorySync(Directory source, Directory destination) {
-  destination.createSync(recursive: true);
-  for (var entity in source.listSync(recursive: false)) {
-    if (entity is Directory) {
-      var newDirectory = Directory(
-        p.join(destination.absolute.path, p.basename(entity.path)),
-      );
-      newDirectory.createSync();
-      _copyDirectorySync(entity.absolute, newDirectory);
-    } else if (entity is File) {
-      entity.copySync(p.join(destination.path, p.basename(entity.path)));
-    }
-  }
-}
-
-void _condenseXml(File xmlFile) {
-  try {
-    final content = xmlFile.readAsStringSync();
-    final document = XmlDocument.parse(content);
-
-    for (var element in document.findAllElements('*')) {
-      if (element.name.local == 't') {
-        continue;
-      }
-
-      final childrenToRemove = <XmlNode>[];
-      for (var child in element.children) {
-        if (child is XmlText && child.value.trim().isEmpty) {
-          childrenToRemove.add(child);
-        } else if (child is XmlComment) {
-          childrenToRemove.add(child);
-        }
-      }
-
-      for (var child in childrenToRemove) {
-        element.children.remove(child);
-      }
-    }
-
-    xmlFile.writeAsStringSync(document.toXmlString(pretty: false));
-  } catch (e) {
-    stderr.writeln('ERROR: Failed to parse ${p.basename(xmlFile.path)}: $e');
-    rethrow;
-  }
-}
-
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   if (args.length < 2) {
     print('Usage: dart run open_xml:pack <input_directory> <output_file>');
     exit(1);
   }
 
-  final result = pack(args[0], args[1]);
+  final result = await pack(args[0], args[1]);
   print(result.$2);
 
   if (result.$2.startsWith('Error')) {

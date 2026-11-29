@@ -1,26 +1,16 @@
 import 'dart:io';
-import 'package:archive/archive_io.dart';
+import 'dart:typed_data';
+
+import 'package:open_xml/src/coffee/coffee_bridge.dart';
 import 'package:path/path.dart' as p;
-import 'package:xml/xml.dart';
 
-import 'package:open_xml/src/word/helpers/merge_runs.dart';
-import 'package:open_xml/src/word/helpers/simplify_redlines.dart';
-
-/// Mapping of typographic quotes to XML character entities.
-const Map<String, String> _smartQuoteReplacements = {
-  '\u201c': '&#x201C;',
-  '\u201d': '&#x201D;',
-  '\u2018': '&#x2018;',
-  '\u2019': '&#x2019;',
-};
-
-/// Unpack Office files (DOCX, PPTX, XLSX) for editing.
-(int?, String) unpack(
+/// Unpack Office files (DOCX, PPTX, XLSX) into a directory using `coffee`.
+Future<(int?, String)> unpack(
   String inputFile,
   String outputDirectory, {
   bool mergeRunsOpt = true,
   bool simplifyRedlinesOpt = true,
-}) {
+}) async {
   final inputPath = File(inputFile);
   final outputPath = Directory(outputDirectory);
   final suffix = p.extension(inputFile).toLowerCase();
@@ -33,91 +23,56 @@ const Map<String, String> _smartQuoteReplacements = {
     return (null, 'Error: $inputFile must be a .docx, .pptx, or .xlsx file');
   }
 
+  await ensureCoffeeInitialized();
   try {
+    var bytes = Uint8List.fromList(inputPath.readAsBytesSync());
+    var extra = '';
+
+    if (suffix == '.docx' && (mergeRunsOpt || simplifyRedlinesOpt)) {
+      final doc = CoffeeDocx.openMem(bytes);
+      try {
+        if (simplifyRedlinesOpt) {
+          final count = doc.simplifyRedlines();
+          extra += ', simplified $count tracked changes';
+        }
+        if (mergeRunsOpt) {
+          final count = doc.mergeRuns();
+          extra += ', merged $count runs';
+        }
+        bytes = doc.saveMem();
+      } finally {
+        doc.close();
+      }
+    }
+
     if (!outputPath.existsSync()) {
       outputPath.createSync(recursive: true);
     }
 
-    final bytes = inputPath.readAsBytesSync();
-    final archive = ZipDecoder().decodeBytes(bytes);
-    extractArchiveToDisk(archive, outputPath.path);
-
-    final xmlFiles = <File>[];
-    for (var entity in outputPath.listSync(recursive: true)) {
-      if (entity is File) {
-        final ext = p.extension(entity.path).toLowerCase();
+    final pkg = CoffeePackage.openMem(bytes);
+    var xmlCount = 0;
+    try {
+      for (final rawPath in pkg.partPaths) {
+        final rel = rawPath.startsWith('/') ? rawPath.substring(1) : rawPath;
+        final outFile = File(p.join(outputPath.path, rel));
+        outFile.parent.createSync(recursive: true);
+        outFile.writeAsBytesSync(pkg.readPart(rawPath));
+        final ext = p.extension(rel).toLowerCase();
         if (ext == '.xml' || ext == '.rels') {
-          xmlFiles.add(entity);
+          xmlCount++;
         }
       }
+    } finally {
+      pkg.close();
     }
 
-    for (var xmlFile in xmlFiles) {
-      _prettyPrintXml(xmlFile);
-    }
-
-    String message = 'Unpacked $inputFile (${xmlFiles.length} XML files)';
-
-    if (suffix == '.docx') {
-      final docXmlFile = File(p.join(outputPath.path, 'word', 'document.xml'));
-      if (docXmlFile.existsSync()) {
-        try {
-          final docXmlString = docXmlFile.readAsStringSync();
-          final document = XmlDocument.parse(docXmlString);
-
-          if (simplifyRedlinesOpt) {
-            final simplifyCount = simplifyRedlines(document);
-            message += ', simplified $simplifyCount tracked changes';
-          }
-
-          if (mergeRunsOpt) {
-            final mergeCount = mergeRuns(document);
-            message += ', merged $mergeCount runs';
-          }
-
-          docXmlFile.writeAsStringSync(document.toXmlString(pretty: false));
-        } catch (e) {
-          message += ' (Failed to simplify/merge runs: $e)';
-        }
-      }
-    }
-
-    for (var xmlFile in xmlFiles) {
-      _escapeSmartQuotes(xmlFile);
-    }
-
-    return (null, message);
+    return (null, 'Unpacked $inputFile ($xmlCount XML files)$extra');
   } catch (e) {
-    if (e is ArchiveException) {
-      return (null, 'Error: $inputFile is not a valid Office file');
-    }
     return (null, 'Error unpacking: $e');
   }
 }
 
-void _prettyPrintXml(File xmlFile) {
-  try {
-    final content = xmlFile.readAsStringSync();
-    final document = XmlDocument.parse(content);
-    xmlFile.writeAsStringSync(document.toXmlString(pretty: true, indent: '  '));
-  } catch (_) {
-    // Ignore parse errors
-  }
-}
-
-void _escapeSmartQuotes(File xmlFile) {
-  try {
-    String content = xmlFile.readAsStringSync();
-    for (var entry in _smartQuoteReplacements.entries) {
-      content = content.replaceAll(entry.key, entry.value);
-    }
-    xmlFile.writeAsStringSync(content);
-  } catch (_) {
-    // Ignore errors
-  }
-}
-
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   if (args.length < 2) {
     print(
       'Usage: dart run open_xml:unpack <input_file> <output_directory> [--merge-runs false] [--simplify-redlines false]',
@@ -125,12 +80,12 @@ void main(List<String> args) {
     exit(1);
   }
 
-  String inputFile = args[0];
-  String outputDirectory = args[1];
-  bool mergeRunsFlag = true;
-  bool simplifyRedlinesFlag = true;
+  final inputFile = args[0];
+  final outputDirectory = args[1];
+  var mergeRunsFlag = true;
+  var simplifyRedlinesFlag = true;
 
-  for (int i = 2; i < args.length; i++) {
+  for (var i = 2; i < args.length; i++) {
     if (args[i] == '--merge-runs' && i + 1 < args.length) {
       mergeRunsFlag = args[++i].toLowerCase() == 'true';
     } else if (args[i] == '--simplify-redlines' && i + 1 < args.length) {
@@ -138,7 +93,7 @@ void main(List<String> args) {
     }
   }
 
-  final result = unpack(
+  final result = await unpack(
     inputFile,
     outputDirectory,
     mergeRunsOpt: mergeRunsFlag,
