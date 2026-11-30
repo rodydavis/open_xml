@@ -161,3 +161,61 @@ class CoffeeValidator {
         return CoffeeValidationReport.fromJsonString(jsonStr);
       });
 }
+
+/// Web raw ZIP archive builder backed by `coffee_zip_ffi_*` WASM exports.
+class CoffeeZipBuilder {
+  int _handle;
+  CoffeeZipBuilder._(this._handle);
+
+  int get _ptr {
+    if (_handle == 0) {
+      throw const CoffeeException(-1, 'CoffeeZipBuilder is closed');
+    }
+    return _handle;
+  }
+
+  /// Creates an empty in-memory raw ZIP archive builder.
+  factory CoffeeZipBuilder() {
+    final h = webAbi.callU32('coffee_zip_ffi_builder_new', const []);
+    if (h == 0) {
+      throw const CoffeeException(-2, 'zip.builderNew failed');
+    }
+    return CoffeeZipBuilder._(h);
+  }
+
+  /// Adds an arbitrary archive entry compressed with DEFLATE.
+  void addEntry(String path, Uint8List bytes) => webAbi.withScope((s) {
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_zip_ffi_builder_add',
+            [_ptr.toJS, s.str(path), s.bytesPtr(bytes), bytes.length.toJS],
+          ),
+          'zip.addEntry',
+        );
+      });
+
+  /// Finalizes the ZIP archive and returns its owned bytes.
+  Uint8List finish() => webAbi.withScope((s) {
+        final outData = s.zeroU32();
+        final outSize = s.zeroU32();
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_zip_ffi_builder_finish',
+            [_ptr.toJS, outData.toJS, outSize.toJS],
+          ),
+          'zip.finish',
+        );
+        return webAbi.takeBytes(
+          webAbi.rt.readU32(outData),
+          webAbi.rt.readU32(outSize),
+          'coffee_zip_ffi_mem_free',
+        );
+      });
+
+  void close() {
+    if (_handle != 0) {
+      webAbi.callVoid('coffee_zip_ffi_builder_free', [_handle.toJS]);
+      _handle = 0;
+    }
+  }
+}

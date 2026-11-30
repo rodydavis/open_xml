@@ -80,6 +80,24 @@ final class _PkgFns {
           Pointer<Size>)>('coffee_val_ffi_validate_mem_json');
   final FreeStrDart valStrFree =
       coffeeLib.lookupFunction<FreeStrC, FreeStrDart>('coffee_val_ffi_str_free');
+  final Pointer<Void> Function() zipNew = coffeeLib.lookupFunction<
+      Pointer<Void> Function(),
+      Pointer<Void> Function()>('coffee_zip_ffi_builder_new');
+  final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Void>, int) zipAdd =
+      coffeeLib.lookupFunction<
+          Int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Void>, Size),
+          int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Void>, int)>(
+          'coffee_zip_ffi_builder_add');
+  final int Function(Pointer<Void>, Pointer<Pointer<Uint8>>, Pointer<Size>)
+      zipFinish = coffeeLib.lookupFunction<
+          Int Function(Pointer<Void>, Pointer<Pointer<Uint8>>, Pointer<Size>),
+          int Function(Pointer<Void>, Pointer<Pointer<Uint8>>, Pointer<Size>)>(
+          'coffee_zip_ffi_builder_finish');
+  final void Function(Pointer<Void>) zipFree = coffeeLib.lookupFunction<
+      Void Function(Pointer<Void>),
+      void Function(Pointer<Void>)>('coffee_zip_ffi_builder_free');
+  final FreeMemDart zipMemFree =
+      coffeeLib.lookupFunction<FreeMemC, FreeMemDart>('coffee_zip_ffi_mem_free');
 }
 
 final _pkgFns = _PkgFns();
@@ -206,4 +224,54 @@ class CoffeeValidator {
         final jsonStr = takeNativeString(outJson.value, _pkgFns.valStrFree);
         return CoffeeValidationReport.fromJsonString(jsonStr);
       });
+}
+
+/// Native raw ZIP archive builder backed by `coffee_zip_ffi_*`.
+class CoffeeZipBuilder {
+  Pointer<Void> _handle;
+  CoffeeZipBuilder._(this._handle);
+
+  Pointer<Void> get _ptr {
+    if (_handle == nullptr) {
+      throw const CoffeeException(-1, 'CoffeeZipBuilder is closed');
+    }
+    return _handle;
+  }
+
+  /// Creates an empty in-memory raw ZIP archive builder.
+  factory CoffeeZipBuilder() {
+    final h = _pkgFns.zipNew();
+    if (h == nullptr) {
+      throw const CoffeeException(-2, 'zip.builderNew failed');
+    }
+    return CoffeeZipBuilder._(h);
+  }
+
+  /// Adds an arbitrary archive entry compressed with DEFLATE.
+  void addEntry(String path, Uint8List bytes) => using((arena) {
+        final pathPtr = path.toNativeUtf8(allocator: arena);
+        final buf = copyBytesToArena(arena, bytes);
+        checkCoffeeStatus(
+          _pkgFns.zipAdd(_ptr, pathPtr, buf.cast<Void>(), bytes.length),
+          'zip.addEntry',
+        );
+      });
+
+  /// Finalizes the ZIP archive and returns its owned bytes.
+  Uint8List finish() => using((arena) {
+        final outData = arena<Pointer<Uint8>>();
+        final outSize = arena<Size>();
+        checkCoffeeStatus(
+          _pkgFns.zipFinish(_ptr, outData, outSize),
+          'zip.finish',
+        );
+        return takeNativeBytes(outData.value, outSize.value, _pkgFns.zipMemFree);
+      });
+
+  void close() {
+    if (_handle != nullptr) {
+      _pkgFns.zipFree(_handle);
+      _handle = nullptr;
+    }
+  }
 }

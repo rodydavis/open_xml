@@ -2,7 +2,7 @@ import 'package:open_xml/src/shared/enums.dart';
 
 export 'package:open_xml/src/shared/enums.dart'
     show
-        TransitionSpeed,
+        SlideTransitionSpeed,
         TransitionSideDirection,
         TransitionCornerDirection,
         TransitionInOutDirection,
@@ -23,7 +23,7 @@ export 'package:open_xml/src/shared/enums.dart'
 
 /// Base class for all slide transitions.
 abstract class SlideTransition {
-  final TransitionSpeed? speed;
+  final SlideTransitionSpeed? speed;
   final bool? advanceOnClick;
 
   /// Time in milliseconds that the slide is shown before automatically advancing.
@@ -34,15 +34,19 @@ abstract class SlideTransition {
   /// Maps this transition to a `coffee_pptx_transition_kind` ordinal.
   int get coffeeTransitionKind;
 
+  /// Optional direction / orientation / thruBlack string passed to
+  /// `coffee_pptx_ffi_set_transition_ex`.
+  String? get coffeeDirection => null;
+
   /// Maps [speed] to a `coffee_pptx_transition_speed` ordinal
   /// (`0` = fast, `1` = med, `2` = slow).
   int get coffeeSpeed {
     switch (speed) {
-      case TransitionSpeed.fast:
+      case SlideTransitionSpeed.fast:
         return 0;
-      case TransitionSpeed.slow:
+      case SlideTransitionSpeed.slow:
         return 2;
-      case TransitionSpeed.med:
+      case SlideTransitionSpeed.med:
       case null:
         return 1;
     }
@@ -62,6 +66,9 @@ class PushTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 2; // COFFEE_PPTX_TRANS_PUSH
+
+  @override
+  String? get coffeeDirection => direction.value;
 }
 
 class WipeTransition extends SlideTransition {
@@ -75,6 +82,9 @@ class WipeTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 3; // COFFEE_PPTX_TRANS_WIPE
+
+  @override
+  String? get coffeeDirection => direction.value;
 }
 
 // --- Corner / 8-Direction Transitions ---
@@ -109,6 +119,9 @@ class SplitTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 4; // COFFEE_PPTX_TRANS_SPLIT
+
+  @override
+  String? get coffeeDirection => '${orientation.value}:${direction.value}';
 }
 
 class BlindsTransition extends SlideTransition {
@@ -122,6 +135,9 @@ class BlindsTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 3; // COFFEE_PPTX_TRANS_WIPE
+
+  @override
+  String? get coffeeDirection => orientation.value;
 }
 
 class CheckerTransition extends SlideTransition {
@@ -135,6 +151,9 @@ class CheckerTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
+
+  @override
+  String? get coffeeDirection => orientation.value;
 }
 
 // --- In/Out Transitions ---
@@ -150,6 +169,9 @@ class ZoomTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 8; // COFFEE_PPTX_TRANS_ZOOM
+
+  @override
+  String? get coffeeDirection => direction.value;
 }
 
 // --- Optional Black Transitions ---
@@ -165,6 +187,9 @@ class FadeTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
+
+  @override
+  String? get coffeeDirection => throughBlack ? '1' : null;
 }
 
 class CutTransition extends SlideTransition {
@@ -178,6 +203,9 @@ class CutTransition extends SlideTransition {
 
   @override
   int get coffeeTransitionKind => 5; // COFFEE_PPTX_TRANS_CUT
+
+  @override
+  String? get coffeeDirection => throughBlack ? '1' : null;
 }
 
 // --- Simple Empty Transitions ---

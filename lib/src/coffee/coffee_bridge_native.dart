@@ -2,7 +2,8 @@
 // Native FFI implementation of the internal coffee bridge.
 
 export 'coffee_native_docx.dart' show CoffeeDocx;
-export 'coffee_native_pkg.dart' show CoffeePackage, CoffeeValidator;
+export 'coffee_native_pkg.dart'
+    show CoffeePackage, CoffeeValidator, CoffeeZipBuilder;
 export 'coffee_native_pptx.dart' show CoffeePptx;
 export 'coffee_native_xlsx.dart' show CoffeeXlsx;
 

@@ -54,7 +54,7 @@ Future<void> main() async {
   slide2.setTransition(
     PushTransition(
       direction: TransitionSideDirection.r,
-      speed: TransitionSpeed.fast,
+      speed: SlideTransitionSpeed.fast,
     ),
   );
 

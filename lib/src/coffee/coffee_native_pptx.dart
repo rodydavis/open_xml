@@ -120,10 +120,17 @@ final class _PptxFns {
           Int32, Int32, Int32, Int, Uint32),
       int Function(Pointer<Void>, int, Pointer<Void>, int, int, int, int, int,
           int, int, int, int)>('coffee_pptx_ffi_set_slide_bg_image');
-  final int Function(Pointer<Void>, int, int, int) setTransition = coffeeLib
-      .lookupFunction<Int Function(Pointer<Void>, Size, Int, Int),
-          int Function(Pointer<Void>, int, int, int)>(
-          'coffee_pptx_ffi_set_transition');
+  final int Function(Pointer<Void>, int, int, int, Pointer<Utf8>, int, int)
+      setTransitionEx = coffeeLib.lookupFunction<
+          Int Function(
+              Pointer<Void>, Size, Int, Int, Pointer<Utf8>, Int, Uint32),
+          int Function(Pointer<Void>, int, int, int, Pointer<Utf8>, int, int)>(
+          'coffee_pptx_ffi_set_transition_ex');
+  final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>) setCoreProp =
+      coffeeLib.lookupFunction<
+          Int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>),
+          int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>)>(
+          'coffee_pptx_ffi_set_core_prop');
   final int Function(Pointer<Void>, int, Pointer<Utf8>) setNotes = coffeeLib
       .lookupFunction<Int Function(Pointer<Void>, Size, Pointer<Utf8>),
           int Function(Pointer<Void>, int, Pointer<Utf8>)>(
@@ -436,11 +443,47 @@ class CoffeePptx {
         );
       });
 
-  void setTransition(int slideIndex, int transitionKind, {int speed = 1}) =>
-      checkCoffeeStatus(
-        _pptxFns.setTransition(_ptr, slideIndex, transitionKind, speed),
-        'pptx.setTransition',
-      );
+  void setTransition(
+    int slideIndex,
+    int transitionKind, {
+    int speed = 1,
+    String? direction,
+    bool? advanceOnClick,
+    int? advanceAfterTimeMs,
+  }) =>
+      using((arena) {
+        final dirPtr = direction == null || direction.isEmpty
+            ? nullptr.cast<Utf8>()
+            : direction.toNativeUtf8(allocator: arena);
+        final advClick =
+            advanceOnClick == null ? -1 : (advanceOnClick ? 1 : 0);
+        final advTm = (advanceAfterTimeMs != null && advanceAfterTimeMs > 0)
+            ? advanceAfterTimeMs
+            : 0;
+        checkCoffeeStatus(
+          _pptxFns.setTransitionEx(
+            _ptr,
+            slideIndex,
+            transitionKind,
+            speed,
+            dirPtr,
+            advClick,
+            advTm,
+          ),
+          'pptx.setTransition',
+        );
+      });
+
+  void setCoreProp(String name, String value) => using((arena) {
+        checkCoffeeStatus(
+          _pptxFns.setCoreProp(
+            _ptr,
+            name.toNativeUtf8(allocator: arena),
+            value.toNativeUtf8(allocator: arena),
+          ),
+          'pptx.setCoreProp',
+        );
+      });
 
   void setNotes(int slideIndex, String notesUtf8) => using((arena) {
         checkCoffeeStatus(

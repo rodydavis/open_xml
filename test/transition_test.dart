@@ -23,24 +23,38 @@ void main() {
       final xml = await _renderTransitionXml(
         PushTransition(
           direction: TransitionSideDirection.r,
-          speed: TransitionSpeed.fast,
+          speed: SlideTransitionSpeed.fast,
         ),
       );
       expect(xml, contains('<p:transition'));
       expect(xml, contains('spd="fast"'));
-      expect(xml, contains('<p:push'));
+      expect(xml, contains('<p:push dir="r"/>'));
+    });
+
+    test('WipeTransition emits direction without unwanted advClick', () async {
+      final xml = await _renderTransitionXml(
+        WipeTransition(
+          direction: TransitionSideDirection.r,
+          speed: SlideTransitionSpeed.med,
+        ),
+      );
+      expect(
+        xml,
+        contains('<p:transition spd="med"><p:wipe dir="r"/></p:transition>'),
+      );
+      expect(xml, isNot(contains('advClick')));
     });
 
     test('WipeTransition generates valid transition XML', () async {
       final xml = await _renderTransitionXml(
         WipeTransition(
           direction: TransitionSideDirection.d,
-          speed: TransitionSpeed.slow,
+          speed: SlideTransitionSpeed.slow,
         ),
       );
       expect(xml, contains('<p:transition'));
       expect(xml, contains('spd="slow"'));
-      expect(xml, contains('<p:wipe'));
+      expect(xml, contains('<p:wipe dir="d"/>'));
     });
 
     test('FadeTransition generates valid transition XML', () async {
@@ -63,7 +77,7 @@ void main() {
         // ignore: deprecated_member_use_from_same_package
         speed: P_ST_TransitionSpeed.fast,
       );
-      expect(transition.speed, equals(TransitionSpeed.fast));
+      expect(transition.speed, equals(SlideTransitionSpeed.fast));
       expect(transition.direction, equals(TransitionSideDirection.r));
     });
   });

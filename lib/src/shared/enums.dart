@@ -3,15 +3,15 @@
 // ignore_for_file: camel_case_types
 
 /// Speed of a slide transition.
-enum TransitionSpeed {
+enum SlideTransitionSpeed {
   slow('slow'),
   med('med'),
   fast('fast');
 
-  const TransitionSpeed(this.value);
+  const SlideTransitionSpeed(this.value);
   final String value;
 
-  static TransitionSpeed? fromValue(String s) {
+  static SlideTransitionSpeed? fromValue(String s) {
     for (final val in values) {
       if (val.value == s) return val;
     }
@@ -174,8 +174,8 @@ enum RectAlignment {
 // Backwards-compatible deprecated aliases for the old XSD-generated enum names
 // ---------------------------------------------------------------------------
 
-@Deprecated('Use TransitionSpeed instead')
-typedef P_ST_TransitionSpeed = TransitionSpeed;
+@Deprecated('Use SlideTransitionSpeed instead.')
+typedef P_ST_TransitionSpeed = SlideTransitionSpeed;
 
 @Deprecated('Use TransitionSideDirection instead')
 typedef P_ST_TransitionSideDirectionType = TransitionSideDirection;

@@ -12,7 +12,7 @@
 - Removed the `package:xml` re-export from `package:open_xml/open_xml.dart`.
 - Removed `build(XmlBuilder)` / `fromXml` methods from high-level model classes.
 - Removed direct `*.g.dart` generated schema imports under `lib/src/generated/`.
-- Replaced 9 leaked XSD-generated `P_ST_*` / `D_ST_*` enums with clean idiomatic Dart enums (`TransitionSpeed`, `TransitionSideDirection`, `TransitionCornerDirection`, `TransitionInOutDirection`, `TransitionDirection`, `TlTriggerEvent`, `PresetColorVal`, `SystemColorVal`, `TextPresetTextShape`) along with `@Deprecated` compatibility typedefs.
+- Replaced 9 leaked XSD-generated `P_ST_*` / `D_ST_*` enums with clean idiomatic Dart enums (`SlideTransitionSpeed`, `TransitionSideDirection`, `TransitionCornerDirection`, `TransitionInOutDirection`, `TransitionDirection`, `TlTriggerEvent`, `PresetColorVal`, `SystemColorVal`, `TextPresetTextShape`) along with `@Deprecated` compatibility typedefs.
 - Raised minimum Dart SDK constraint to `^3.10.0` (for Native Assets / `hooks` + `code_assets`).
 
 ## 0.3.2

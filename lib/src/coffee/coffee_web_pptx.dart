@@ -350,12 +350,49 @@ class CoffeePptx {
         );
       });
 
-  void setTransition(int slideIndex, int transitionKind, {int speed = 1}) =>
-      checkCoffeeStatus(
-        webAbi.callInt('coffee_pptx_ffi_set_transition',
-            [_ptr.toJS, slideIndex.toJS, transitionKind.toJS, speed.toJS]),
-        'pptx.setTransition',
-      );
+  void setTransition(
+    int slideIndex,
+    int transitionKind, {
+    int speed = 1,
+    String? direction,
+    bool? advanceOnClick,
+    int? advanceAfterTimeMs,
+  }) =>
+      webAbi.withScope((s) {
+        final dirArg = direction == null || direction.isEmpty
+            ? 0.toJS
+            : s.str(direction);
+        final advClick =
+            advanceOnClick == null ? -1 : (advanceOnClick ? 1 : 0);
+        final advTm = (advanceAfterTimeMs != null && advanceAfterTimeMs > 0)
+            ? advanceAfterTimeMs
+            : 0;
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_pptx_ffi_set_transition_ex',
+            [
+              _ptr.toJS,
+              slideIndex.toJS,
+              transitionKind.toJS,
+              speed.toJS,
+              dirArg,
+              advClick.toJS,
+              advTm.toJS,
+            ],
+          ),
+          'pptx.setTransition',
+        );
+      });
+
+  void setCoreProp(String name, String value) => webAbi.withScope((s) {
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_pptx_ffi_set_core_prop',
+            [_ptr.toJS, s.str(name), s.str(value)],
+          ),
+          'pptx.setCoreProp',
+        );
+      });
 
   void setNotes(int slideIndex, String notesUtf8) => webAbi.withScope((s) {
         checkCoffeeStatus(

@@ -363,6 +363,9 @@ class Presentation {
     final deck = CoffeePptx.createBlank();
     try {
       deck.setSlideSize(_slideWidth, _slideHeight);
+      if (title.isNotEmpty) {
+        deck.setCoreProp('title', title);
+      }
 
       for (var i = 0; i < _slides.length; i++) {
         final slide = _slides[i];
@@ -447,6 +450,9 @@ class Presentation {
         slideIdx,
         tr.coffeeTransitionKind,
         speed: tr.coffeeSpeed,
+        direction: tr.coffeeDirection,
+        advanceOnClick: tr.advanceOnClick,
+        advanceAfterTimeMs: tr.advanceAfterTime,
       );
     }
   }

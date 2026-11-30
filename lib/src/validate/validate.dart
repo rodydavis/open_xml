@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:file/file.dart';
 import 'package:open_xml/src/coffee/coffee_bridge.dart';
-import 'package:open_xml/src/package/package.dart';
 import 'package:path/path.dart' as p;
 
 /// Validates an OOXML archive in memory using the vendored `coffee` validator.
@@ -31,15 +30,16 @@ Future<(bool, List<String>)> validateBytes(Uint8List bytes) async {
   return (report.valid, messages);
 }
 
-/// Validates an unpacked Office document directory by packing its parts via
-/// `CoffeePackage` and running `CoffeeValidator.validateMem`.
+/// Validates an unpacked Office document directory by packing its entries via
+/// `CoffeeZipBuilder` (preserving `[Content_Types].xml` and `*.rels` verbatim)
+/// and running `CoffeeValidator.validateMem`.
 Future<(bool, List<String>)> validateDirectory(
   Directory directory, {
   bool autoRepair = false,
   String author = 'OpenXML',
 }) async {
   await ensureCoffeeInitialized();
-  final pkg = CoffeePackage.createBlank();
+  final zip = CoffeeZipBuilder();
   try {
     Future<void> addDir(Directory dir, String relPrefix) async {
       await for (final entity in dir.list(recursive: false)) {
@@ -49,18 +49,17 @@ Future<(bool, List<String>)> validateDirectory(
         if (entity is Directory) {
           await addDir(entity, rel);
         } else if (entity is File) {
-          if (rel == '[Content_Types].xml') continue;
+          final entryPath = rel.startsWith('/') ? rel.substring(1) : rel;
           final bytes = Uint8List.fromList(await entity.readAsBytes());
-          final norm = normalizeOpcPartPath(rel);
-          pkg.putPart(norm, inferPartContentType(norm), bytes);
+          zip.addEntry(entryPath, bytes);
         }
       }
     }
 
     await addDir(directory, '');
-    final packedBytes = pkg.saveMem();
+    final packedBytes = zip.finish();
     return await validateBytes(packedBytes);
   } finally {
-    pkg.close();
+    zip.close();
   }
 }

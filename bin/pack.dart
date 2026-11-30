@@ -2,10 +2,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:open_xml/src/coffee/coffee_bridge.dart';
-import 'package:open_xml/src/package/package.dart';
 import 'package:path/path.dart' as p;
 
-/// Pack a directory into a DOCX, PPTX, or XLSX file using `CoffeePackage`.
+/// Pack a directory into a DOCX, PPTX, or XLSX file using `CoffeeZipBuilder`.
 Future<(int?, String)> pack(String inputDirectory, String outputFile) async {
   final inputDir = Directory(inputDirectory);
   final outputPath = File(outputFile);
@@ -20,7 +19,7 @@ Future<(int?, String)> pack(String inputDirectory, String outputFile) async {
   }
 
   await ensureCoffeeInitialized();
-  final pkg = CoffeePackage.createBlank();
+  final zip = CoffeeZipBuilder();
   try {
     for (final entity in inputDir.listSync(recursive: true)) {
       if (entity is! File) continue;
@@ -29,19 +28,18 @@ Future<(int?, String)> pack(String inputDirectory, String outputFile) async {
       final rel = p
           .relative(entity.path, from: inputDir.path)
           .replaceAll(r'\', '/');
-      if (rel == '[Content_Types].xml') continue;
-      final norm = normalizeOpcPartPath(rel);
+      final entryPath = rel.startsWith('/') ? rel.substring(1) : rel;
       final bytes = Uint8List.fromList(entity.readAsBytesSync());
-      pkg.putPart(norm, inferPartContentType(norm), bytes);
+      zip.addEntry(entryPath, bytes);
     }
 
     outputPath.parent.createSync(recursive: true);
-    outputPath.writeAsBytesSync(pkg.saveMem());
+    outputPath.writeAsBytesSync(zip.finish());
     return (null, 'Successfully packed ${inputDir.path} to $outputFile');
   } catch (e) {
     return (null, 'Error packing: $e');
   } finally {
-    pkg.close();
+    zip.close();
   }
 }
 

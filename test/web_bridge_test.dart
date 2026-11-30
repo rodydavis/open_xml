@@ -250,7 +250,7 @@ void main() {
           fontFamily: 'Arial',
         ));
       s1.elements.add(tb);
-      s1.setTransition(FadeTransition(speed: TransitionSpeed.med));
+      s1.setTransition(FadeTransition(speed: SlideTransitionSpeed.med));
       s1.addNote('Speaker notes for slide 1');
       s1.addComment('Check contrast', author: 'Presenter');
 
