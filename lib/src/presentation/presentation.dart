@@ -340,7 +340,13 @@ class Presentation {
   ///
   /// Remote `http://` / `https://` image/video paths are fetched using
   /// [httpClient] (or a temporary `http.Client`) before embedding into the deck.
-  Future<void> save(File outputFile, {http.Client? httpClient}) async {
+  /// Set [validate] to `false` to skip the post-save full-archive validation
+  /// pass (useful for high-throughput batch exports).
+  Future<void> save(
+    File outputFile, {
+    http.Client? httpClient,
+    bool validate = true,
+  }) async {
     _log.info('Saving presentation to ${outputFile.path}');
     final bytes = await _buildBytes(
       targetFs: outputFile.fileSystem,
@@ -350,11 +356,13 @@ class Presentation {
     await outputFile.parent.create(recursive: true);
     await outputFile.writeAsBytes(bytes);
 
-    final (isValid, messages) = await validateBytes(bytes);
-    if (!isValid) {
-      _log.warning('Validation failed:');
-      for (final msg in messages) {
-        _log.warning(msg);
+    if (validate) {
+      final (isValid, messages) = await validateBytes(bytes);
+      if (!isValid) {
+        _log.warning('Validation failed:');
+        for (final msg in messages) {
+          _log.warning(msg);
+        }
       }
     }
     _log.info('Presentation saved successfully');
@@ -403,7 +411,7 @@ class Presentation {
       if (el is SlideTextBox) {
         _applyTextBox(deck, slideIdx, slide, el);
       } else if (el is SlideImage) {
-        final bytes = mediaData[el.path];
+        final bytes = el.bytes ?? mediaData[el.path];
         if (bytes != null) {
           final x = el.x ?? 0;
           final y = el.y ?? 0;
@@ -545,17 +553,18 @@ class Presentation {
         );
       case ImageBackground(
           :final imagePath,
+          :final bytes,
           :final mode,
           :final crop,
           :final alpha,
           :final duotoneColor,
         ):
-        final bytes = mediaData[imagePath];
-        if (bytes == null) return;
+        final imgBytes = bytes ?? mediaData[imagePath];
+        if (imgBytes == null) return;
         final alphaPct = alpha != null ? (alpha * 100000).round() : 100000;
         deck.setBgImage(
           slideIdx,
-          bytes,
+          imgBytes,
           tileMode: mode is ImageTileMode,
           cropL: crop?.l ?? 0,
           cropT: crop?.t ?? 0,

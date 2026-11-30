@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:open_xml/src/shared/colors.dart';
 import 'package:open_xml/src/shared/comment.dart';
 import 'package:open_xml/src/shared/enums.dart';
@@ -87,6 +89,7 @@ class ImageTileMode extends ImageMode {
 
 class ImageBackground extends SlideBackground {
   final String imagePath;
+  final Uint8List? bytes;
   final ImageMode mode;
   final ImageCrop? crop;
   final double? alpha; // 0.0 - 1.0 (multiplied by 100000)
@@ -94,6 +97,16 @@ class ImageBackground extends SlideBackground {
 
   ImageBackground(
     this.imagePath, {
+    this.bytes,
+    ImageMode? mode,
+    this.crop,
+    this.alpha,
+    this.duotoneColor,
+  }) : mode = mode ?? ImageStretchMode();
+
+  ImageBackground.fromBytes(
+    Uint8List this.bytes, {
+    this.imagePath = '',
     ImageMode? mode,
     this.crop,
     this.alpha,
@@ -205,14 +218,22 @@ class Slide {
 
   /// Adds an image to the slide at the specified position and size (in EMUs).
   void addImage({
-    required String path,
+    String path = '',
+    Uint8List? bytes,
     int? x,
     int? y,
     int? width,
     int? height,
   }) {
     _elements.add(
-      SlideImage(path: path, x: x, y: y, width: width, height: height),
+      SlideImage(
+        path: path,
+        bytes: bytes,
+        x: x,
+        y: y,
+        width: width,
+        height: height,
+      ),
     );
   }
 
@@ -242,12 +263,15 @@ class Slide {
   /// Collects all media paths used in this slide (background + images + videos).
   Set<String> getAllReferencedMediaPaths() {
     final paths = <String>{};
-    if (_background is ImageBackground) {
-      paths.add((_background as ImageBackground).imagePath);
+    final bg = _background;
+    if (bg is ImageBackground && bg.bytes == null && bg.imagePath.isNotEmpty) {
+      paths.add(bg.imagePath);
     }
     for (final element in _elements) {
       if (element is SlideImage) {
-        paths.add(element.path);
+        if (element.bytes == null && element.path.isNotEmpty) {
+          paths.add(element.path);
+        }
       } else if (element is SlideVideo) {
         paths.add(element.path);
       }

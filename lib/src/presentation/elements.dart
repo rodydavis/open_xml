@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Base class for all elements that can be added to a slide.
 sealed class SlideElement {
   int? x;
@@ -20,9 +22,11 @@ sealed class SlideElement {
 /// Represents an image on a slide.
 class SlideImage extends SlideElement {
   final String path;
+  final Uint8List? bytes;
 
   SlideImage({
-    required this.path,
+    this.path = '',
+    this.bytes,
     super.x,
     super.y,
     // Default 2 inches approx (914400 EMUs per inch)
@@ -30,7 +34,10 @@ class SlideImage extends SlideElement {
     super.height,
     super.placeholderType,
     super.placeholderIdx,
-  });
+  }) : assert(
+         path.isNotEmpty || bytes != null,
+         'Either path or bytes must be provided',
+       );
 }
 
 /// Represents a text box on a slide.

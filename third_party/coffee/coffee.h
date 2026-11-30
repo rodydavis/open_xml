@@ -171,7 +171,7 @@
  *   [INCLUDED] 07_xlsx - Layer 5a-1: Spreadsheet Formula Engine (Sec. 18.17 Calc) (23028 LoC)
  *   [INCLUDED] 07_xlsx - Layer 5a-2: SpreadsheetML Workbook, Sheets & Streamer (Sec. 18) (29645 LoC)
  *   [INCLUDED] 08_docx - Layer 5b: WordprocessingML (Sec. 17 Document/Tables/Styles) (19877 LoC)
- *   [INCLUDED] 09_pptx - Layer 5c: PresentationML (Sec. 19 Masters/Layouts/Slides) (19145 LoC)
+ *   [INCLUDED] 09_pptx - Layer 5c: PresentationML (Sec. 19 Masters/Layouts/Slides) (19134 LoC)
  *   [INCLUDED] 12_validate - Layer 6: In-Memory OOXML ZIP/OPC/XSD Validator (16859 LoC)
  *   Compiled Layer Mask: 0x03FF
  */
@@ -5685,11 +5685,12 @@ COFFEE_API void coffee_media_sha256(
     uint8_t out_digest[32]);
 
 typedef struct coffee_media_entry {
-    uint8_t            sha256[32]; /* Content SHA-256 digest                       */
-    uint8_t           *data;       /* Owned copy of raw media bytes                */
-    size_t             size;       /* Byte length of `data`                        */
-    coffee_media_info info;       /* Inspected format, MIME, extension, & DPI     */
-    uint32_t           part_number;/* 1-based OPC media ordinal (`image1.png`...)  */
+    uint8_t            sha256[32];     /* Content SHA-256 digest                       */
+    uint8_t           *data;           /* Owned copy of raw media bytes                */
+    size_t             size;           /* Byte length of `data`                        */
+    coffee_media_info  info;           /* Inspected format, MIME, extension, & DPI     */
+    uint32_t           part_number;    /* 1-based OPC media ordinal (`image1.png`...)  */
+    char               part_name[128]; /* Cached OPC part name (empty if unset)        */
 } coffee_media_entry;
 
 typedef struct coffee_media_dedup {
@@ -5700,7 +5701,6 @@ typedef struct coffee_media_dedup {
     size_t                  *buckets;     /* Open-addressing 1-based index + 1 (0=empty) */
     size_t                   bucket_mask; /* `bucket_cap - 1` (power of two)             */
 } coffee_media_dedup;
-
 COFFEE_API void coffee_media_dedup_init(
     coffee_media_dedup *table,
     const coffee_allocator *alloc);
@@ -56308,13 +56308,13 @@ COFFEE_API coffee_media_status coffee_media_dedup_add(
         return COFFEE_MEDIA_ERR_OOM;
     }
     cm_memcpy(copy, data, size);
-
     idx = table->count;
     cm_memcpy(table->entries[idx].sha256, digest, 32u);
-    table->entries[idx].data        = copy;
-    table->entries[idx].size        = size;
-    table->entries[idx].info        = info;
-    table->entries[idx].part_number = (uint32_t)(idx + 1u);
+    table->entries[idx].data         = copy;
+    table->entries[idx].size         = size;
+    table->entries[idx].info         = info;
+    table->entries[idx].part_number  = (uint32_t)(idx + 1u);
+    table->entries[idx].part_name[0] = '\0';
     table->count++;
 
     {
@@ -154191,6 +154191,26 @@ static coffee_status cpptx_load_slide(
     return COFFEE_OK;
 }
 
+static coffee_status cpptx_seed_media_part(coffee_pptx *pres, const char *part_name)
+{
+    const uint8_t *mb = NULL;
+    size_t ml = 0u, didx = 0u;
+    uint8_t was_dedup = 0u;
+    coffee_media_status mst;
+    if (coffee_pkg_read_part_bytes(pres->pkg, part_name, &mb, &ml) != COFFEE_OK) {
+        return COFFEE_OK;
+    }
+    mst = coffee_media_dedup_add(&pres->media_dedup, mb, ml, &didx, &was_dedup);
+    if (mst == COFFEE_MEDIA_ERR_OOM) {
+        return COFFEE_ERR_OOM;
+    }
+    if (mst == COFFEE_MEDIA_OK && pres->media_dedup.entries[didx].part_name[0] == '\0') {
+        cpptx_copy_cstr_fixed(pres->media_dedup.entries[didx].part_name,
+                              sizeof(pres->media_dedup.entries[didx].part_name), part_name);
+    }
+    return COFFEE_OK;
+}
+
 static coffee_status cpptx_load_from_pkg(coffee_pptx *pres, coffee_diag_ring *out_diag)
 {
     const coffee_opc_rel  *doc_rel;
@@ -154274,15 +154294,9 @@ static coffee_status cpptx_load_from_pkg(coffee_pptx *pres, coffee_diag_ring *ou
 
         if (coffee_sv_starts_with(coffee_sv_from_cstr(pinfo.part_name),
                                    coffee_sv_from_cstr("/ppt/media/"))) {
-            const uint8_t *mb = NULL;
-            size_t         ml = 0u;
-            if (coffee_pkg_read_part_bytes(pres->pkg, pinfo.part_name, &mb, &ml) == COFFEE_OK) {
-                size_t               didx = 0u;
-                uint8_t              was_dedup = 0u;
-                coffee_media_status mst = coffee_media_dedup_add(&pres->media_dedup, mb, ml, &didx, &was_dedup);
-                if (mst == COFFEE_MEDIA_ERR_OOM) {
-                    return COFFEE_ERR_OOM;
-                }
+            st = cpptx_seed_media_part(pres, pinfo.part_name);
+            if (st != COFFEE_OK) {
+                return st;
             }
         }
     }
@@ -155845,7 +155859,7 @@ static coffee_status cpptx_store_dedup_media(
 {
     size_t                     didx        = 0u;
     uint8_t                    was_deduped = 0u;
-    const coffee_media_entry *ent         = NULL;
+    coffee_media_entry        *ent         = NULL;
     char                       part_buf[128];
     const char                *rid         = NULL;
     uint16_t                   zmethod;
@@ -155859,37 +155873,9 @@ static coffee_status cpptx_store_dedup_media(
     }
     ent = &pres->media_dedup.entries[didx];
 
-    /* Check if an existing package part in /ppt/media/ already holds identical bytes */
-    part_buf[0] = '\0';
-    if (was_deduped) {
-        size_t pcnt = coffee_pkg_part_count(pres->pkg);
-        size_t p;
-        for (p = 0u; p < pcnt; ++p) {
-            coffee_opc_part_info pinfo;
-            if (coffee_pkg_part_info_at(pres->pkg, p, &pinfo) == COFFEE_OK &&
-                pinfo.part_name != NULL &&
-                coffee_sv_starts_with(coffee_sv_from_cstr(pinfo.part_name),
-                                       coffee_sv_from_cstr("/ppt/media/"))) {
-                const uint8_t *pb = NULL;
-                size_t         pl = 0u;
-                if (coffee_pkg_read_part_bytes(pres->pkg, pinfo.part_name, &pb, &pl) == COFFEE_OK &&
-                    pl == len) {
-                    uint8_t dig[32];
-                    size_t  k;
-                    int     eq = 1;
-                    coffee_media_sha256(pb, pl, dig);
-                    for (k = 0u; k < 32u; ++k) {
-                        if (dig[k] != ent->sha256[k]) { eq = 0; break; }
-                    }
-                    if (eq) {
-                        cpptx_copy_cstr_fixed(part_buf, sizeof(part_buf), pinfo.part_name);
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    if (part_buf[0] == '\0') {
+    if (was_deduped && ent->part_name[0] != '\0') {
+        cpptx_copy_cstr_fixed(part_buf, sizeof(part_buf), ent->part_name);
+    } else {
         cpptx_build_media_part_path(ent, part_buf);
     }
 
@@ -155903,6 +155889,9 @@ static coffee_status cpptx_store_dedup_media(
         if (st != COFFEE_OK) {
             return st;
         }
+    }
+    if (ent->part_name[0] == '\0') {
+        cpptx_copy_cstr_fixed(ent->part_name, sizeof(ent->part_name), part_buf);
     }
     if (ent->info.default_ext != NULL && ent->info.mime_type != NULL) {
         coffee_opc_content_types *ct = coffee_pkg_content_types(pres->pkg);
