@@ -53,8 +53,8 @@ Future<void> main() async {
   // Set a transition for slide 2 (e.g., Push Right, Fast)
   slide2.setTransition(
     PushTransition(
-      direction: P_ST_TransitionSideDirectionType.r,
-      speed: P_ST_TransitionSpeed.fast,
+      direction: TransitionSideDirection.r,
+      speed: TransitionSpeed.fast,
     ),
   );
 

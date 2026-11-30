@@ -39,23 +39,19 @@ String _convertToMarkdown(Presentation pres) {
     buffer.writeln('---');
     buffer.writeln();
 
-    // Titles (H1)
-    for (final title in slide.titles) {
-      buffer.writeln('# $title');
-      buffer.writeln();
-    }
-
-    // Texts (Paragraphs)
-    for (final text in slide.texts) {
-      buffer.writeln(text);
-      buffer.writeln();
-    }
-
-    // Images
+    // Elements (Titles, Paragraphs, Images)
     for (final element in slide.elements) {
-      if (element is SlideImage) {
-        // We use the path as is. In a real export, we might want to copy
-        // the image to a strictly relative assets folder.
+      if (element is SlideTextBox) {
+        final content = element.runs.map((r) => r.text).join().trim();
+        if (content.isEmpty) continue;
+        if (element.placeholderType == 'title' ||
+            element.placeholderType == 'ctrTitle') {
+          buffer.writeln('# $content');
+        } else {
+          buffer.writeln(content);
+        }
+        buffer.writeln();
+      } else if (element is SlideImage) {
         buffer.writeln('![Image](${element.path})');
         buffer.writeln();
       }

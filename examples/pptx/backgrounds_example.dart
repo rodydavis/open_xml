@@ -1,7 +1,6 @@
 import 'dart:io' as io;
 import 'package:open_xml/open_xml.dart';
 import 'package:file/local.dart';
-import 'package:open_xml/src/dml/dml.g.dart';
 
 Future<void> main() async {
   const fs = LocalFileSystem();
@@ -60,7 +59,7 @@ Future<void> main() async {
   slide3.setBackground(
     ImageBackground(
       imagePath,
-      mode: ImageTileMode(align: D_ST_RectAlignment.tl),
+      mode: ImageTileMode(align: RectAlignment.tl),
     ),
   );
   slide3.addTitle('Image: Tiled');

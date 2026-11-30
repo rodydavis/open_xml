@@ -1,7 +1,6 @@
 import 'dart:io' as io;
 import 'package:file/local.dart';
 import 'package:open_xml/open_xml.dart';
-import 'package:open_xml/src/dml/dml.g.dart';
 
 Future<void> main() async {
   const fs = LocalFileSystem();
@@ -59,7 +58,7 @@ Future<void> main() async {
       ImageBackground(
         'out/image3.png',
         mode: ImageTileMode(
-          align: D_ST_RectAlignment.ctr,
+          align: RectAlignment.ctr,
           sx: 50000,
           sy: 50000,
         ), // Approx 50% scale
