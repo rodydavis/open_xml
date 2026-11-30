@@ -127,6 +127,38 @@ class CoffeeXlsxComment {
   const CoffeeXlsxComment({required this.author, required this.text});
 }
 
+/// Comment record with cell coordinates returned by `CoffeeXlsx.commentAt`.
+class CoffeeXlsxCommentAt {
+  final int row;
+  final int col;
+  final String author;
+  final String text;
+
+  const CoffeeXlsxCommentAt({
+    required this.row,
+    required this.col,
+    required this.author,
+    required this.text,
+  });
+}
+
+/// Hyperlink record returned by `CoffeeXlsx.getHyperlink`.
+class CoffeeXlsxHyperlink {
+  final int row;
+  final int col;
+  final String target;
+  final String? display;
+  final bool isExternal;
+
+  const CoffeeXlsxHyperlink({
+    required this.row,
+    required this.col,
+    required this.target,
+    this.display,
+    required this.isExternal,
+  });
+}
+
 /// Used cell range bounds for an XLSX worksheet.
 class CoffeeXlsxUsedRange {
   final int r0;

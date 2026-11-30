@@ -98,14 +98,47 @@ final class _PkgFns {
       void Function(Pointer<Void>)>('coffee_zip_ffi_builder_free');
   final FreeMemDart zipMemFree =
       coffeeLib.lookupFunction<FreeMemC, FreeMemDart>('coffee_zip_ffi_mem_free');
+  final FreeStrDart zipStrFree =
+      coffeeLib.lookupFunction<FreeStrC, FreeStrDart>('coffee_zip_ffi_str_free');
+  final Pointer<Void> Function(Pointer<Void>, int) zipReaderOpen =
+      coffeeLib.lookupFunction<
+          Pointer<Void> Function(Pointer<Void>, Size),
+          Pointer<Void> Function(Pointer<Void>, int)>(
+          'coffee_zip_ffi_reader_open');
+  final int Function(Pointer<Void>) zipReaderCount = coffeeLib.lookupFunction<
+      Size Function(Pointer<Void>),
+      int Function(Pointer<Void>)>('coffee_zip_ffi_reader_count');
+  final int Function(Pointer<Void>, int, Pointer<Pointer<Utf8>>)
+      zipReaderEntryName = coffeeLib.lookupFunction<
+          Int Function(Pointer<Void>, Size, Pointer<Pointer<Utf8>>),
+          int Function(Pointer<Void>, int, Pointer<Pointer<Utf8>>)>(
+          'coffee_zip_ffi_reader_entry_name');
+  final int Function(Pointer<Void>, int, Pointer<Pointer<Uint8>>, Pointer<Size>)
+      zipReaderEntryRead = coffeeLib.lookupFunction<
+          Int Function(
+              Pointer<Void>, Size, Pointer<Pointer<Uint8>>, Pointer<Size>),
+          int Function(
+              Pointer<Void>, int, Pointer<Pointer<Uint8>>, Pointer<Size>)>(
+          'coffee_zip_ffi_reader_entry_read');
+  final void Function(Pointer<Void>) zipReaderClose = coffeeLib.lookupFunction<
+      Void Function(Pointer<Void>),
+      void Function(Pointer<Void>)>('coffee_zip_ffi_reader_close');
 }
 
 final _pkgFns = _PkgFns();
 
 /// Native OPC ZIP package wrapper backed by `coffee_pkg_ffi_*`.
 class CoffeePackage {
+  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((handle) {
+    if (handle != nullptr) {
+      _pkgFns.close(handle);
+    }
+  });
+
   Pointer<Void> _handle;
-  CoffeePackage._(this._handle);
+  CoffeePackage._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   Pointer<Void> get _ptr {
     if (_handle == nullptr) {
@@ -196,6 +229,7 @@ class CoffeePackage {
 
   void close() {
     if (_handle != nullptr) {
+      _finalizer.detach(this);
       _pkgFns.close(_handle);
       _handle = nullptr;
     }
@@ -228,8 +262,16 @@ class CoffeeValidator {
 
 /// Native raw ZIP archive builder backed by `coffee_zip_ffi_*`.
 class CoffeeZipBuilder {
+  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((handle) {
+    if (handle != nullptr) {
+      _pkgFns.zipFree(handle);
+    }
+  });
+
   Pointer<Void> _handle;
-  CoffeeZipBuilder._(this._handle);
+  CoffeeZipBuilder._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   Pointer<Void> get _ptr {
     if (_handle == nullptr) {
@@ -270,8 +312,91 @@ class CoffeeZipBuilder {
 
   void close() {
     if (_handle != nullptr) {
+      _finalizer.detach(this);
       _pkgFns.zipFree(_handle);
       _handle = nullptr;
+    }
+  }
+}
+
+final class _ZipReaderToken {
+  final Pointer<Void> handle;
+  final Pointer<Uint8> buf;
+  const _ZipReaderToken(this.handle, this.buf);
+}
+
+/// Native raw ZIP archive reader backed by `coffee_zip_ffi_reader_*`.
+class CoffeeZipReader {
+  static final Finalizer<_ZipReaderToken> _finalizer = Finalizer((token) {
+    if (token.handle != nullptr) {
+      _pkgFns.zipReaderClose(token.handle);
+    }
+    if (token.buf != nullptr) {
+      calloc.free(token.buf);
+    }
+  });
+
+  Pointer<Void> _handle;
+  Pointer<Uint8> _buf;
+  CoffeeZipReader._(this._handle, this._buf) {
+    _finalizer.attach(this, _ZipReaderToken(_handle, _buf), detach: this);
+  }
+
+  Pointer<Void> get _ptr {
+    if (_handle == nullptr) {
+      throw const CoffeeException(-1, 'CoffeeZipReader is closed');
+    }
+    return _handle;
+  }
+
+  /// Opens an in-memory raw ZIP archive for entry enumeration and extraction.
+  static CoffeeZipReader openMem(Uint8List bytes) {
+    final cap = bytes.isEmpty ? 1 : bytes.length;
+    final buf = calloc<Uint8>(cap);
+    if (bytes.isNotEmpty) {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+    }
+    final h = _pkgFns.zipReaderOpen(buf.cast<Void>(), bytes.length);
+    if (h == nullptr) {
+      calloc.free(buf);
+      throw const CoffeeException(-2, 'zip.readerOpen failed');
+    }
+    return CoffeeZipReader._(h, buf);
+  }
+
+  int get entryCount => _pkgFns.zipReaderCount(_ptr);
+
+  String entryName(int index) => using((arena) {
+        final outName = arena<Pointer<Utf8>>();
+        checkCoffeeStatus(
+          _pkgFns.zipReaderEntryName(_ptr, index, outName),
+          'zip.entryName',
+        );
+        return takeNativeString(outName.value, _pkgFns.zipStrFree);
+      });
+
+  Uint8List readEntry(int index) => using((arena) {
+        final outData = arena<Pointer<Uint8>>();
+        final outSize = arena<Size>();
+        checkCoffeeStatus(
+          _pkgFns.zipReaderEntryRead(_ptr, index, outData, outSize),
+          'zip.readEntry',
+        );
+        return takeNativeBytes(outData.value, outSize.value, _pkgFns.zipMemFree);
+      });
+
+  List<String> get entryNames =>
+      List<String>.generate(entryCount, entryName, growable: false);
+
+  void close() {
+    if (_handle != nullptr) {
+      _finalizer.detach(this);
+      _pkgFns.zipReaderClose(_handle);
+      _handle = nullptr;
+    }
+    if (_buf != nullptr) {
+      calloc.free(_buf);
+      _buf = nullptr;
     }
   }
 }

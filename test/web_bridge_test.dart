@@ -355,4 +355,75 @@ void main() {
       expect(badReport.errors, isNotEmpty);
     });
   });
+
+  group('Stage B Wave 1 Web parity bindings & safety', () {
+    test('CoffeeZipReader, XLSX/DOCX/PPTX parity APIs, and init idempotency',
+        () async {
+      // ZipReader
+      final zb = CoffeeZipBuilder();
+      final payload = Uint8List.fromList(utf8.encode('web zip body'));
+      zb.addEntry('nested/file.txt', payload);
+      final zipBytes = zb.finish();
+      zb.close();
+
+      final zr = CoffeeZipReader.openMem(zipBytes);
+      expect(zr.entryCount, equals(1));
+      expect(zr.entryNames, equals(<String>['nested/file.txt']));
+      expect(zr.readEntry(0), equals(payload));
+      zr.close();
+
+      // XLSX: addHyperlinkEx, hyperlinkCount, getHyperlink, getCellCachedType, commentAt
+      final wb = CoffeeXlsx.createBlank();
+      wb.addSheet('Details');
+      wb.setNumber(0, 0, 0, 10);
+      wb.setNumber(0, 1, 0, 20);
+      wb.setFormula(0, 2, 0, 'SUM(A1:A2)');
+      wb.recalc();
+      expect(wb.getCellCachedType(0, 2, 0), greaterThan(0));
+      wb.addHyperlinkEx(0, 0, 1, 'https://example.org',
+          display: 'Ext', isExternal: true);
+      wb.addHyperlinkEx(0, 1, 1, 'Details!B5',
+          display: 'Int', isExternal: false);
+      expect(wb.hyperlinkCount(0), equals(2));
+      final hl1 = wb.getHyperlink(0, 1);
+      expect(hl1.target, equals('Details!B5'));
+      expect(hl1.isExternal, isFalse);
+      wb.setComment(0, 30, 5, 'Web note', author: 'WebAuth');
+      final cmAt = wb.commentAt(0, 0);
+      expect(cmAt.row, equals(30));
+      expect(cmAt.col, equals(5));
+      expect(cmAt.author, equals('WebAuth'));
+      expect(cmAt.text, equals('Web note'));
+      wb.close();
+
+      // DOCX: addEmptyParagraph + paragraphAddComment + init idempotency with live handle
+      final doc = CoffeeDocx.createBlank();
+      final idx = doc.addEmptyParagraph(styleId: 'Heading1');
+      expect(doc.paragraphRunCount(idx), equals(0));
+      doc.addRun(idx, 'Web Heading');
+      doc.paragraphAddComment(
+        idx,
+        author: 'WebEd',
+        initials: 'WE',
+        text: 'Web inline comment',
+      );
+      // Calling ensureCoffeeInitialized again must be a no-op and preserve live handles.
+      await ensureCoffeeInitialized('http://invalid.invalid/should-not-fetch');
+      expect(doc.paragraphText(idx), equals('Web Heading'));
+      expect(doc.commentCount, equals(1));
+      doc.close();
+
+      // PPTX: setShapeTextAlign + getCoreProp
+      final deck = CoffeePptx.createBlank();
+      deck.setCoreProp('title', 'Web Deck');
+      expect(deck.getCoreProp('title'), equals('Web Deck'));
+      expect(deck.getCoreProp('subject'), isNull);
+      deck.addTextBox(0, 457200, 457200, 4000000, 914400, 'Aligned');
+      deck.setShapeTextAlign(0, deck.shapeCount(0) - 1,
+          hAlign: 'ctr', vAnchor: 'ctr');
+      final deckBytes = deck.saveMem();
+      deck.close();
+      expect(CoffeeValidator.validateMem(deckBytes).valid, isTrue);
+    });
+  });
 }

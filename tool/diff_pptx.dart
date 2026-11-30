@@ -1,9 +1,10 @@
 import 'dart:io';
-import 'package:archive/archive_io.dart';
-import 'package:path/path.dart' as p;
-import 'package:xml/xml.dart';
+import 'dart:typed_data';
 
-void main(List<String> args) async {
+import 'package:open_xml/src/coffee/coffee_bridge.dart';
+import 'package:path/path.dart' as p;
+
+Future<void> main(List<String> args) async {
   if (args.length != 2) {
     print('Usage: dart tool/diff_pptx.dart <file1.pptx> <file2.pptx>');
     exit(1);
@@ -17,7 +18,8 @@ void main(List<String> args) async {
     exit(1);
   }
 
-  // final tempDir = Directory.systemTemp.createTempSync('pptx_diff_');
+  await ensureCoffeeInitialized();
+
   final tempDir = Directory('temp');
   final dir1 = Directory(p.join(tempDir.path, 'file1'));
   final dir2 = Directory(p.join(tempDir.path, 'file2'));
@@ -30,7 +32,6 @@ void main(List<String> args) async {
   final diffDir = Directory(p.join(tempDir.path, 'diffs'));
   await diffDir.create(recursive: true);
 
-  print('Diffing content...');
   var differencesFound = false;
 
   // Walk through dir2 and compare with dir1
@@ -46,11 +47,7 @@ void main(List<String> args) async {
         continue;
       }
 
-      // Read content as bytes for comparison to handle binary files too
-      // Ideally for XML we want string comparison but let's see
-      // Since we pretty-printed XMLs, string comparison or diff command is good.
-
-      // We will use 'diff' command for each file to capture output
+      // Use 'diff' command for each file to capture output
       final process = await Process.start('diff', [
         file1Entity.path,
         entity.path,
@@ -61,7 +58,6 @@ void main(List<String> args) async {
         differencesFound = true;
         print('Difference in: $relativePath');
 
-        // Save diff
         final diffOutput = await process.stdout
             .transform(systemEncoding.decoder)
             .join();
@@ -93,35 +89,36 @@ void main(List<String> args) async {
     exit(1);
   }
 
-  // Cleanup
-  // tempDir.deleteSync(recursive: true);
   print('Temp dir left for inspection: ${tempDir.path}');
 }
 
 Future<void> _processPptx(File zipFile, Directory outDir) async {
   await outDir.create(recursive: true);
-  final bytes = await zipFile.readAsBytes();
-  final archive = ZipDecoder().decodeBytes(bytes);
-
-  for (final file in archive) {
-    if (file.isFile) {
-      final filename = file.name;
-      final destPath = p.join(outDir.path, filename);
+  final canonicalRoot = p.canonicalize(outDir.path);
+  final bytes = Uint8List.fromList(await zipFile.readAsBytes());
+  final reader = CoffeeZipReader.openMem(bytes);
+  try {
+    final count = reader.entryCount;
+    for (var i = 0; i < count; i++) {
+      final rawName = reader.entryName(i).replaceAll(r'\', '/');
+      var rel = rawName;
+      while (rel.startsWith('/')) {
+        rel = rel.substring(1);
+      }
+      if (rel.isEmpty || rel.endsWith('/')) continue;
+      if (rel.split('/').contains('..')) {
+        throw FormatException('Unsafe ZIP entry path: $rawName');
+      }
+      final destPath = p.join(outDir.path, rel);
+      final canonicalDest = p.canonicalize(destPath);
+      if (!p.isWithin(canonicalRoot, canonicalDest)) {
+        throw FormatException('ZIP entry escapes output directory: $rawName');
+      }
       final destFile = File(destPath);
       await destFile.parent.create(recursive: true);
-
-      if (filename.endsWith('.xml') || filename.endsWith('.rels')) {
-        try {
-          final content = String.fromCharCodes(file.content as List<int>);
-          final xmlDoc = XmlDocument.parse(content);
-          await destFile.writeAsString(xmlDoc.toXmlString(pretty: true));
-        } catch (e) {
-          // If parse fails, write raw
-          await destFile.writeAsBytes(file.content as List<int>);
-        }
-      } else {
-        await destFile.writeAsBytes(file.content as List<int>);
-      }
+      await destFile.writeAsBytes(reader.readEntry(i));
     }
+  } finally {
+    reader.close();
   }
 }

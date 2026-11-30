@@ -114,7 +114,7 @@ You can open existing Excel workbooks and read row/cell data.
 ```dart
 final workbook = await Workbook.open(fs.file('data.xlsx'));
 
-for (final sheet in workbook.sheets) {
+for (final sheet in workbook.worksheets) {
   for (final row in sheet.rows) {
     for (final cell in row.cells) {
       print(cell.value);

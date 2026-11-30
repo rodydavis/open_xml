@@ -26,6 +26,7 @@ String inferPartContentType(String path) {
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
   if (lower.endsWith('.gif')) return 'image/gif';
   if (lower.endsWith('.bmp')) return 'image/bmp';
+  if (lower.endsWith('.webp')) return 'image/webp';
   if (lower.endsWith('.svg')) return 'image/svg+xml';
   if (lower.endsWith('.mp4')) return 'video/mp4';
   if (lower.endsWith('.mov')) return 'video/quicktime';
@@ -50,6 +51,7 @@ class _PartBufferSink implements IOSink {
   final void Function(Uint8List bytes) _onClose;
   final Completer<void> _doneCompleter = Completer<void>();
   bool _closed = false;
+  bool _hasError = false;
 
   @override
   Encoding encoding = utf8;
@@ -64,6 +66,7 @@ class _PartBufferSink implements IOSink {
 
   @override
   void addError(Object error, [StackTrace? stackTrace]) {
+    _hasError = true;
     if (!_doneCompleter.isCompleted) {
       _doneCompleter.completeError(error, stackTrace);
     }
@@ -80,9 +83,18 @@ class _PartBufferSink implements IOSink {
   Future<void> close() async {
     if (!_closed) {
       _closed = true;
-      _onClose(_buffer.takeBytes());
-      if (!_doneCompleter.isCompleted) {
-        _doneCompleter.complete();
+      final bytes = _buffer.takeBytes();
+      if (!_hasError) {
+        try {
+          _onClose(bytes);
+          if (!_doneCompleter.isCompleted) {
+            _doneCompleter.complete();
+          }
+        } catch (e, st) {
+          if (!_doneCompleter.isCompleted) {
+            _doneCompleter.completeError(e, st);
+          }
+        }
       }
     }
     return _doneCompleter.future;

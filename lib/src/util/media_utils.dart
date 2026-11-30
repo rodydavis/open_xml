@@ -94,7 +94,11 @@ class MediaUtils {
           bytes[13] == 0x48 &&
           bytes[14] == 0x44 &&
           bytes[15] == 0x52) {
-        final view = ByteData.view(bytes.buffer);
+        final view = ByteData.view(
+          bytes.buffer,
+          bytes.offsetInBytes,
+          bytes.lengthInBytes,
+        );
         final width = view.getUint32(16, Endian.big);
         final height = view.getUint32(20, Endian.big);
         return (width: width, height: height);
@@ -104,7 +108,11 @@ class MediaUtils {
     // JPG
     if (_hasHeader(bytes, [0xFF, 0xD8])) {
       var offset = 2;
-      final view = ByteData.view(bytes.buffer);
+      final view = ByteData.view(
+        bytes.buffer,
+        bytes.offsetInBytes,
+        bytes.lengthInBytes,
+      );
       while (offset < bytes.length) {
         // Find next marker
         while (offset < bytes.length && bytes[offset] != 0xFF) {

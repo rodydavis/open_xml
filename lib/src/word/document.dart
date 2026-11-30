@@ -10,12 +10,14 @@ import 'package:open_xml/src/word/run.dart';
 
 /// High-level WordprocessingML (`.docx`) document backed by `coffee`.
 class WordDocument {
-  final CoffeeDocx _doc;
+  CoffeeDocx _doc;
   final FileSystem _fs;
   final List<Paragraph> _paragraphs = [];
   final List<Comment> _comments = [];
   final _log = Logger('WordDocument');
-  int _syncedParagraphCount = 0;
+  final List<String> _syncedParaSnapshots = [];
+  final Set<Comment> _syncedComments = {};
+  int _syncedCommentCount = 0;
 
   WordDocument._(this._doc, this._fs);
 
@@ -61,21 +63,22 @@ class WordDocument {
         continue;
       }
       _paragraphs.add(p);
+      _syncedParaSnapshots.add(_paragraphSnapshot(p));
     }
-    _syncedParagraphCount = _paragraphs.length;
 
     final cCount = _doc.commentCount;
     for (var i = 0; i < cCount; i++) {
       final c = _doc.getComment(i);
-      _comments.add(
-        Comment(
-          id: c.id,
-          text: c.text,
-          author: c.author,
-          date: DateTime.tryParse(c.date),
-        ),
+      final comment = Comment(
+        id: c.id,
+        text: c.text,
+        author: c.author,
+        date: DateTime.tryParse(c.date),
       );
+      _comments.add(comment);
+      _syncedComments.add(comment);
     }
+    _syncedCommentCount = _comments.length;
   }
 
   /// Paragraphs in the document.
@@ -114,49 +117,127 @@ class WordDocument {
     return comment;
   }
 
+  static String? _normalizeRunColor(String? raw) {
+    if (raw == null) return null;
+    var s = raw.trim();
+    if (s.isEmpty) return null;
+    if (s.toLowerCase() == 'auto') return 'auto';
+    if (s.startsWith('#')) s = s.substring(1);
+    if (!RegExp(r'^[0-9A-Fa-f]+$').hasMatch(s)) return null;
+    if (s.length == 3) {
+      return '${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}'.toUpperCase();
+    }
+    if (s.length == 6) return s.toUpperCase();
+    if (s.length == 8) return s.substring(2).toUpperCase();
+    return null;
+  }
+
+  static int _normalizeFontSizeHalfPt(double? fontSize) {
+    if (fontSize == null || fontSize.isNaN || fontSize.isInfinite) return 0;
+    if (fontSize <= 0) return 0;
+    return (fontSize * 2).round();
+  }
+
+  static String _paragraphSnapshot(Paragraph p) {
+    final buf = StringBuffer()
+      ..write(p.styleId ?? '')
+      ..write('|')
+      ..write(p.comment?.id ?? '')
+      ..write(':')
+      ..write(p.comment?.text ?? '')
+      ..write(':')
+      ..write(p.comment?.author ?? '');
+    for (final el in p.elements) {
+      buf.write('|');
+      if (el is Run) {
+        buf.write('R:${el.text}:${el.bold}:${el.italic}:${el.color}:${el.fontSize}');
+      } else if (el is ParagraphHyperlink) {
+        buf.write('H:${el.url}:${el.text}');
+      } else if (el is ParagraphImage) {
+        buf.write('I:${el.path}:${el.width}:${el.height}');
+      }
+    }
+    return buf.toString();
+  }
+
+  bool _hasExistingMutations() {
+    if (_paragraphs.length < _syncedParaSnapshots.length) return true;
+    if (_comments.length < _syncedCommentCount) return true;
+    for (var i = 0; i < _syncedParaSnapshots.length; i++) {
+      if (_paragraphSnapshot(_paragraphs[i]) != _syncedParaSnapshots[i]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _resetCoffeeDoc() {
+    _doc.close();
+    _doc = CoffeeDocx.createBlank();
+    _syncedParaSnapshots.clear();
+    _syncedComments.clear();
+    _syncedCommentCount = 0;
+  }
+
   Future<void> _syncNewParagraphs(FileSystem fs) async {
-    while (_syncedParagraphCount < _paragraphs.length) {
-      final p = _paragraphs[_syncedParagraphCount++];
+    if (_hasExistingMutations()) {
+      _resetCoffeeDoc();
+    }
+    while (_syncedParaSnapshots.length < _paragraphs.length) {
+      final p = _paragraphs[_syncedParaSnapshots.length];
       await _appendParagraphToCoffee(p, fs);
+      _syncedParaSnapshots.add(_paragraphSnapshot(p));
+    }
+    _syncUnattachedComments();
+    _syncedCommentCount = _comments.length;
+  }
+
+  void _syncUnattachedComments() {
+    for (final c in _comments) {
+      if (_syncedComments.contains(c)) continue;
+      final isAttached = _paragraphs.any((p) => identical(p.comment, c));
+      if (isAttached) continue;
+      if (_doc.paragraphCount > 0) {
+        _doc.paragraphAddComment(
+          0,
+          author: c.author,
+          initials: c.initials,
+          dateIso: c.isoDate,
+          text: c.text,
+        );
+      }
+      _syncedComments.add(c);
     }
   }
 
   Future<void> _appendParagraphToCoffee(Paragraph p, FileSystem fs) async {
+    int? firstParaIdx;
     final elements = p.elements;
     if (elements.isEmpty) {
-      _doc.addParagraph('', styleId: p.styleId);
+      firstParaIdx = _doc.addEmptyParagraph(styleId: p.styleId);
     } else {
       int? currentParaIdx;
       for (final el in elements) {
         if (el is Run) {
-          if (currentParaIdx == null) {
-            _doc.addParagraph('', styleId: p.styleId);
-            currentParaIdx = _doc.paragraphCount - 1;
-          }
+          currentParaIdx ??= _doc.addEmptyParagraph(styleId: p.styleId);
+          firstParaIdx ??= currentParaIdx;
           _doc.addRun(
             currentParaIdx,
             el.text,
-            sizeHalfPt: el.fontSize != null ? (el.fontSize! * 2).round() : 0,
+            sizeHalfPt: _normalizeFontSizeHalfPt(el.fontSize),
             bold: el.bold,
             italic: el.italic,
-            colorHex: el.color,
+            colorHex: _normalizeRunColor(el.color),
           );
         } else if (el is ParagraphHyperlink) {
           final display = el.text.isNotEmpty ? el.text : el.url;
           _doc.addHyperlink(el.url, display);
+          firstParaIdx ??= _doc.paragraphCount - 1;
           currentParaIdx = null;
         } else if (el is ParagraphImage) {
-          if (!el.path.startsWith('http://') &&
-              !el.path.startsWith('https://')) {
-            final imgFile = fs.file(el.path);
-            if (await imgFile.exists()) {
-              final imgBytes = Uint8List.fromList(await imgFile.readAsBytes());
-              _doc.addImageMem(
-                imgBytes,
-                el.width > 0 ? el.width : 1000000,
-                el.height > 0 ? el.height : 1000000,
-              );
-            }
+          await _appendImageElement(el, fs);
+          if (_doc.paragraphCount > 0) {
+            firstParaIdx ??= _doc.paragraphCount - 1;
           }
           currentParaIdx = null;
         }
@@ -165,14 +246,28 @@ class WordDocument {
 
     final comment = p.comment;
     if (comment != null) {
-      final spanned = p.text.isNotEmpty ? p.text : ' ';
-      _doc.addComment(
-        spanned,
-        comment.author,
-        comment.text,
+      final targetIdx = firstParaIdx ?? _doc.addEmptyParagraph(styleId: p.styleId);
+      _doc.paragraphAddComment(
+        targetIdx,
+        author: comment.author,
         initials: comment.initials,
+        dateIso: comment.isoDate,
+        text: comment.text,
       );
+      _syncedComments.add(comment);
     }
+  }
+
+  Future<void> _appendImageElement(ParagraphImage el, FileSystem fs) async {
+    if (el.path.startsWith('http://') || el.path.startsWith('https://')) return;
+    final imgFile = fs.file(el.path);
+    if (!await imgFile.exists()) return;
+    final imgBytes = Uint8List.fromList(await imgFile.readAsBytes());
+    _doc.addImageMem(
+      imgBytes,
+      el.width > 0 ? el.width : 0,
+      el.height > 0 ? el.height : 0,
+    );
   }
 
   /// Releases native/WASM resources.
@@ -224,9 +319,15 @@ class WordDocument {
           ? _paragraphs.first.text
           : text;
       final id = _doc.addComment(anchor, author, text, initials: initials);
-      _comments.add(
-        Comment(id: id, text: text, author: author, initials: initials),
+      final comment = Comment(
+        id: id,
+        text: text,
+        author: author,
+        initials: initials,
       );
+      _comments.add(comment);
+      _syncedComments.add(comment);
+      _syncedCommentCount = _comments.length;
       return ('$id', 'Added comment $id');
     } catch (e) {
       return ('', 'Error: $e');

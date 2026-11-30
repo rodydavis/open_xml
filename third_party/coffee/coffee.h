@@ -161,7 +161,7 @@
  * Amalgamated Subsystem Manifest
  * ------------------------------
  *   [INCLUDED] 00_core - Layer 0: Freestanding Core, I/O, UTF-8/Xstring & Dtoa (7522 LoC)
- *   [INCLUDED] 01_zip - Layer 1: CRC-32, RFC 1951 DEFLATE/INFLATE & ZIP32/ZIP64 (8169 LoC)
+ *   [INCLUDED] 01_zip - Layer 1: CRC-32, RFC 1951 DEFLATE/INFLATE & ZIP32/ZIP64 (8277 LoC)
  *   [INCLUDED] 02_xml - Layer 2: XML 1.0 Scanner, Flat Arena DOM, C14N & Writer (7672 LoC)
  *   [INCLUDED] 03_crypto - Layer 3a: SHA-2, ASN.1 DER X.509, RSA & ECDSA P-256 (9257 LoC)
  *   [INCLUDED] 04_opc - Layer 3b: Open Packaging Conventions (Part 2) & XML-DSig (9925 LoC)
@@ -169,9 +169,9 @@
  *   [INCLUDED] 06_dml_omml - Layer 4b: DrawingML (Sec. 20-21 Shapes, Tables & Charts) (14480 LoC)
  *   [INCLUDED] 06_dml_omml - Layer 4c: Office Math Markup Language OMML (Sec. 22.1) (10171 LoC)
  *   [INCLUDED] 07_xlsx - Layer 5a-1: Spreadsheet Formula Engine (Sec. 18.17 Calc) (23028 LoC)
- *   [INCLUDED] 07_xlsx - Layer 5a-2: SpreadsheetML Workbook, Sheets & Streamer (Sec. 18) (29408 LoC)
- *   [INCLUDED] 08_docx - Layer 5b: WordprocessingML (Sec. 17 Document/Tables/Styles) (19831 LoC)
- *   [INCLUDED] 09_pptx - Layer 5c: PresentationML (Sec. 19 Masters/Layouts/Slides) (19048 LoC)
+ *   [INCLUDED] 07_xlsx - Layer 5a-2: SpreadsheetML Workbook, Sheets & Streamer (Sec. 18) (29645 LoC)
+ *   [INCLUDED] 08_docx - Layer 5b: WordprocessingML (Sec. 17 Document/Tables/Styles) (19877 LoC)
+ *   [INCLUDED] 09_pptx - Layer 5c: PresentationML (Sec. 19 Masters/Layouts/Slides) (19145 LoC)
  *   [INCLUDED] 12_validate - Layer 6: In-Memory OOXML ZIP/OPC/XSD Validator (16859 LoC)
  *   Compiled Layer Mask: 0x03FF
  */
@@ -2041,8 +2041,42 @@ COFFEE_API int coffee_zip_ffi_builder_finish(
 /* Destroy a ZIP builder handle (safe on NULL). */
 COFFEE_API void coffee_zip_ffi_builder_free(coffee_zip_writer *builder);
 
-/* Free a buffer returned by `coffee_zip_ffi_builder_finish`. */
+/* Free a buffer returned by `coffee_zip_ffi_builder_finish` or
+ * `coffee_zip_ffi_reader_entry_read`. */
 COFFEE_API void coffee_zip_ffi_mem_free(void *ptr, size_t size);
+
+/* Free a string returned by `coffee_zip_ffi_reader_entry_name`. */
+COFFEE_API void coffee_zip_ffi_str_free(char *s);
+
+/* =========================================================================
+ * Raw ZIP Reader Flat Zero-Struct C-ABI / FFI Surface
+ * ========================================================================= */
+
+/* Open a read-only ZIP archive from borrowed bytes `[0..size)`, or NULL. */
+COFFEE_API coffee_zip_reader *coffee_zip_ffi_reader_open(
+    const void *bytes,
+    size_t      size);
+
+/* Return total Central Directory entry count (including [Content_Types].xml
+ * and *.rels), or 0 if `r` is NULL. */
+COFFEE_API size_t coffee_zip_ffi_reader_count(const coffee_zip_reader *r);
+
+/* Copy entry `idx` path into `*out_name` (free via `coffee_zip_ffi_str_free`). */
+COFFEE_API coffee_status coffee_zip_ffi_reader_entry_name(
+    const coffee_zip_reader *r,
+    size_t                   idx,
+    char                   **out_name);
+
+/* Extract and decompress entry `idx` into `*out_buf` / `*out_size`
+ * (free via `coffee_zip_ffi_mem_free`). */
+COFFEE_API coffee_status coffee_zip_ffi_reader_entry_read(
+    const coffee_zip_reader *r,
+    size_t                   idx,
+    uint8_t                **out_buf,
+    size_t                  *out_size);
+
+/* Close a ZIP reader handle (safe on NULL). */
+COFFEE_API void coffee_zip_ffi_reader_close(coffee_zip_reader *r);
 
 #ifdef __cplusplus
 }
@@ -12504,6 +12538,68 @@ COFFEE_API void coffee_xlsx_invalidate_calc_dag(coffee_xlsx *wb);
 #endif
 
 #endif /* COFFEE_XLSX_INC_RECALC_DECL_GUARD */
+/*
+ * SpreadsheetML (.xlsx) Parity FFI Surface:
+ *   - Internal & external hyperlinks (`coffee_xlsx_ffi_add_hyperlink_ex`)
+ *   - Hyperlink enumeration (`coffee_xlsx_ffi_hyperlink_count`,
+ *     `coffee_xlsx_ffi_get_hyperlink`)
+ *   - O(1) comment-by-index enumeration (`coffee_xlsx_ffi_comment_at`)
+ */
+#ifndef COFFEE_XLSX_PARITY_H
+#define COFFEE_XLSX_PARITY_H
+
+#ifndef COFFEE_AMALGAMATED
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Add an external (`is_external != 0`) or internal sheet/range location
+ * (`is_external == 0`, emitting `<hyperlink ref="..." location="..."/>`
+ * without an external relationship) hyperlink to cell `(row, col)`. */
+COFFEE_API coffee_status coffee_xlsx_ffi_add_hyperlink_ex(
+    coffee_xlsx *wb,
+    size_t       sheet_idx,
+    size_t       row,
+    size_t       col,
+    const char  *target,
+    const char  *display,
+    int          is_external);
+
+/* Return the number of hyperlinks on `sheet_idx`, or 0 if out of bounds. */
+COFFEE_API size_t coffee_xlsx_ffi_hyperlink_count(
+    const coffee_xlsx *wb,
+    size_t             sheet_idx);
+
+/* Read hyperlink `idx` on `sheet_idx`. String outputs are owned by the caller
+ * and freed with `coffee_xlsx_ffi_str_free`. Any `out_*` pointer may be NULL. */
+COFFEE_API coffee_status coffee_xlsx_ffi_get_hyperlink(
+    const coffee_xlsx *wb,
+    size_t             sheet_idx,
+    size_t             idx,
+    size_t            *out_row,
+    size_t            *out_col,
+    char             **out_target,
+    char             **out_display,
+    int               *out_is_external);
+
+/* Read comment `idx` on `sheet_idx` in O(1), including comments outside
+ * `usedRange`. String outputs are freed with `coffee_xlsx_ffi_str_free`. */
+COFFEE_API coffee_status coffee_xlsx_ffi_comment_at(
+    const coffee_xlsx *wb,
+    size_t             sheet_idx,
+    size_t             idx,
+    size_t            *out_row,
+    size_t            *out_col,
+    char             **out_author,
+    char             **out_text);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* COFFEE_XLSX_PARITY_H */
 #ifndef COFFEE_XLSX_DECL_GUARD
 #define COFFEE_XLSX_DECL_GUARD
 #endif
@@ -14292,6 +14388,24 @@ COFFEE_API int coffee_docx_ffi_get_comment(
     char       **out_date,
     char       **out_text);
 
+/* Append an empty <w:p> (optional <w:pStyle>, zero phantom runs) and return
+ * its 0-based paragraph index in `*out_index` (if non-NULL). */
+COFFEE_API coffee_status coffee_docx_ffi_add_empty_paragraph(
+    coffee_docx *doc,
+    const char  *style_id,
+    size_t      *out_index);
+
+/* Attach a comment (<w:commentRangeStart>/<w:commentRangeEnd>/
+ * <w:commentReference>) directly onto existing paragraph `para_idx` without
+ * creating a duplicate paragraph. */
+COFFEE_API coffee_status coffee_docx_ffi_paragraph_add_comment(
+    coffee_docx *doc,
+    size_t       para_idx,
+    const char  *author,
+    const char  *initials,
+    const char  *date_iso,
+    const char  *text);
+
 #ifdef __cplusplus
 }
 #endif
@@ -15013,15 +15127,13 @@ typedef struct coffee_pptx_theme {
  * ============================================================================ */
 
 typedef enum coffee_pptx_transition_kind {
-    COFFEE_PPTX_TRANS_NONE  = 0,
-    COFFEE_PPTX_TRANS_FADE  = 1, /* <p:fade thruBlk="0|1"/> */
-    COFFEE_PPTX_TRANS_PUSH  = 2, /* <p:push dir="l|u|r|d"/> */
-    COFFEE_PPTX_TRANS_WIPE  = 3, /* <p:wipe dir="l|u|r|d"/> */
-    COFFEE_PPTX_TRANS_SPLIT = 4, /* <p:split orient="horz|vert" dir="in|out"/> */
-    COFFEE_PPTX_TRANS_CUT   = 5, /* <p:cut thruBlk="0|1"/> */
-    COFFEE_PPTX_TRANS_COVER = 6, /* <p:cover dir="l|u|r|d|lu|ld|ru|rd"/> */
-    COFFEE_PPTX_TRANS_WHEEL = 7, /* <p:wheel spokes="1..8"/> */
-    COFFEE_PPTX_TRANS_ZOOM  = 8  /* <p:zoom dir="in|out"/> */
+    COFFEE_PPTX_TRANS_NONE = 0, COFFEE_PPTX_TRANS_FADE = 1, COFFEE_PPTX_TRANS_PUSH = 2,
+    COFFEE_PPTX_TRANS_WIPE = 3, COFFEE_PPTX_TRANS_SPLIT = 4, COFFEE_PPTX_TRANS_CUT = 5,
+    COFFEE_PPTX_TRANS_COVER = 6, COFFEE_PPTX_TRANS_WHEEL = 7, COFFEE_PPTX_TRANS_ZOOM = 8,
+    COFFEE_PPTX_TRANS_PULL = 9, COFFEE_PPTX_TRANS_BLINDS = 10, COFFEE_PPTX_TRANS_CHECKER = 11,
+    COFFEE_PPTX_TRANS_CIRCLE = 12, COFFEE_PPTX_TRANS_DISSOLVE = 13, COFFEE_PPTX_TRANS_NEWSFLASH = 14,
+    COFFEE_PPTX_TRANS_PLUS = 15, COFFEE_PPTX_TRANS_RANDOM = 16, COFFEE_PPTX_TRANS_WEDGE = 17,
+    COFFEE_PPTX_TRANS_DIAMOND = 18
 } coffee_pptx_transition_kind;
 
 typedef enum coffee_pptx_transition_speed {
@@ -16465,6 +16577,17 @@ COFFEE_API coffee_status coffee_pptx_ffi_set_transition_ex(
     const char   *dir,
     int           adv_click,
     unsigned int  adv_tm_ms);
+
+/* Sets horizontal paragraph alignment (`"l"`, `"ctr"`, `"r"`, `"just"`, etc.)
+ * on paragraphs in the shape's `<p:txBody>` and/or vertical text anchor
+ * (`"t"`, `"ctr"`, `"b"`, `"just"`, `"dist"`) on `<a:bodyPr>`. NULL or `""`
+ * leaves that axis unchanged. */
+COFFEE_API coffee_status coffee_pptx_ffi_shape_set_text_align(
+    coffee_pptx *doc,
+    size_t       slide_idx,
+    size_t       shape_idx,
+    const char  *h_align,
+    const char  *v_anchor);
 
 #ifdef __cplusplus
 }
@@ -28777,6 +28900,77 @@ COFFEE_API void coffee_zip_ffi_builder_free(coffee_zip_writer *builder) {
 
 COFFEE_API void coffee_zip_ffi_mem_free(void *ptr, size_t size) {
     coffee_zip_free(NULL, ptr, size);
+}
+
+static coffee_status czip_ffi_dup_name(const char *name, char **out_name)
+{
+    const char *src = (name != NULL) ? name : "";
+    *out_name = coffee_ffi_strdup(src);
+    return (*out_name != NULL) ? COFFEE_OK : COFFEE_ERR_OOM;
+}
+
+COFFEE_API coffee_zip_reader *coffee_zip_ffi_reader_open(
+    const void *bytes,
+    size_t      size)
+{
+    coffee_zip_reader *r = NULL;
+    if (bytes == NULL || size == 0u) {
+        return NULL;
+    }
+    if (coffee_zip_reader_open_mem(
+            &r, (const uint8_t *)bytes, size, NULL, NULL) != COFFEE_ZIP_OK) {
+        return NULL;
+    }
+    return r;
+}
+
+COFFEE_API size_t coffee_zip_ffi_reader_count(const coffee_zip_reader *r)
+{
+    return coffee_zip_reader_count(r);
+}
+
+COFFEE_API coffee_status coffee_zip_ffi_reader_entry_name(
+    const coffee_zip_reader *r,
+    size_t                   idx,
+    char                   **out_name)
+{
+    coffee_zip_entry_info info;
+    coffee_zip_status st;
+    if (r == NULL || out_name == NULL) {
+        return COFFEE_ERR_INVALID_ARG;
+    }
+    *out_name = NULL;
+    st = coffee_zip_reader_get_info(r, idx, &info);
+    if (st != COFFEE_ZIP_OK) {
+        return (coffee_status)st;
+    }
+    return czip_ffi_dup_name(info.name, out_name);
+}
+
+COFFEE_API coffee_status coffee_zip_ffi_reader_entry_read(
+    const coffee_zip_reader *r,
+    size_t                   idx,
+    uint8_t                **out_buf,
+    size_t                  *out_size)
+{
+    coffee_zip_reader *rw;
+    if (r == NULL || out_buf == NULL || out_size == NULL) {
+        return COFFEE_ERR_INVALID_ARG;
+    }
+    *out_buf = NULL;
+    *out_size = 0u;
+    rw = (coffee_zip_reader *)(uintptr_t)r;
+    return (coffee_status)coffee_zip_reader_extract(rw, idx, out_buf, out_size);
+}
+
+COFFEE_API void coffee_zip_ffi_reader_close(coffee_zip_reader *r)
+{
+    coffee_zip_reader_close(r);
+}
+
+COFFEE_API void coffee_zip_ffi_str_free(char *s)
+{
+    coffee_ffi_str_free(s);
 }
 #ifndef COFFEE_ZIP_STREAM_PRIV_H
 #define COFFEE_ZIP_STREAM_PRIV_H
@@ -131124,6 +131318,177 @@ COFFEE_API int coffee_xlsx_ffi_init_blank_file(const char *path)
     return (int)coffee_xlsx_init_blank_file(path);
 }
 #endif
+
+static void cxlsx_fp_copy_cstr(char *dst, size_t cap, const char *src)
+{
+    size_t i = 0u;
+    if (cap == 0u) { return; }
+    if (src != NULL) {
+        while (i + 1u < cap && src[i] != '\0') {
+            dst[i] = src[i];
+            ++i;
+        }
+    }
+    dst[i] = '\0';
+}
+
+static size_t cxlsx_fp_cstr_len(const char *s)
+{
+    size_t n = 0u;
+    while (s != NULL && s[n] != '\0') { ++n; }
+    return n;
+}
+
+static coffee_status cxlsx_fp_dup_opt(const char *src, char **out_str)
+{
+    if (out_str == NULL) { return COFFEE_OK; }
+    *out_str = coffee_ffi_strdup((src != NULL) ? src : "");
+    return (*out_str != NULL) ? COFFEE_OK : COFFEE_ERR_OOM;
+}
+
+static coffee_status cxlsx_fp_dup_sv(coffee_sv sv, char **out_str)
+{
+    char *dst;
+    size_t i;
+    if (out_str == NULL) { return COFFEE_OK; }
+    dst = (char *)coffee_ffi_alloc(sv.len + 1u);
+    if (dst == NULL) { return COFFEE_ERR_OOM; }
+    for (i = 0u; i < sv.len; ++i) { dst[i] = sv.data[i]; }
+    dst[sv.len] = '\0';
+    *out_str = dst;
+    return COFFEE_OK;
+}
+
+static int cxlsx_fp_valid_hl_args(
+    const coffee_xlsx *wb, size_t row, size_t col, const char *target)
+{
+    if (wb == NULL || target == NULL || target[0] == '\0') { return 0; }
+    return ((row | col) <= (size_t)UINT32_MAX) ? 1 : 0;
+}
+
+static void cxlsx_fp_init_link(
+    coffee_xlsx_hyperlink *link, const char *target,
+    const char *display, int is_external)
+{
+    if (is_external != 0) {
+        link->is_external = 1u;
+        cxlsx_fp_copy_cstr(link->target, sizeof(link->target), target);
+    } else {
+        link->is_external = 0u;
+        cxlsx_fp_copy_cstr(link->location, sizeof(link->location), target);
+    }
+    cxlsx_fp_copy_cstr(link->display, sizeof(link->display), display);
+}
+
+static coffee_status cxlsx_fp_fill_blank_cell(
+    coffee_xlsx *wb, size_t sheet_idx, uint32_t row, uint32_t col,
+    const char *target, const char *display)
+{
+    const char *txt;
+    if (coffee_xlsx_ffi_get_cell_type(wb, sheet_idx, row, col) !=
+        (int)COFFEE_XLSX_CELL_BLANK) {
+        return COFFEE_OK;
+    }
+    txt = (display != NULL && display[0] != '\0') ? display : target;
+    return coffee_xlsx_set_string(wb, sheet_idx, row, col, txt, cxlsx_fp_cstr_len(txt));
+}
+
+COFFEE_API coffee_status coffee_xlsx_ffi_add_hyperlink_ex(
+    coffee_xlsx *wb, size_t sheet_idx, size_t row, size_t col,
+    const char *target, const char *display, int is_external)
+{
+    static const coffee_xlsx_hyperlink k_zero = { {0}, {0}, {0}, {0}, {0}, 0u };
+    coffee_xlsx_hyperlink link = k_zero;
+    coffee_status st;
+    if (!cxlsx_fp_valid_hl_args(wb, row, col, target)) { return COFFEE_ERR_INVALID_ARG; }
+    st = coffee_xlsx_format_a1((uint32_t)row, (uint32_t)col, 0, 0, link.ref, sizeof(link.ref));
+    if (st != COFFEE_OK) { return st; }
+    cxlsx_fp_init_link(&link, target, display, is_external);
+    st = coffee_xlsx_add_hyperlink(wb, sheet_idx, &link);
+    if (st != COFFEE_OK) { return st; }
+    return cxlsx_fp_fill_blank_cell(
+        wb, sheet_idx, (uint32_t)row, (uint32_t)col, target, display);
+}
+
+COFFEE_API size_t coffee_xlsx_ffi_hyperlink_count(
+    const coffee_xlsx *wb, size_t sheet_idx)
+{
+    return coffee_xlsx_hyperlink_count(wb, sheet_idx);
+}
+
+static void cxlsx_fp_set_pos(
+    size_t *out_row, size_t *out_col, size_t row, size_t col)
+{
+    if (out_row != NULL) { *out_row = row; }
+    if (out_col != NULL) { *out_col = col; }
+}
+
+static void cxlsx_fp_clear_strs(char **a, char **b)
+{
+    if (a != NULL) { *a = NULL; }
+    if (b != NULL) { *b = NULL; }
+}
+
+static void cxlsx_fp_free_strs(char **a, char **b)
+{
+    if (a != NULL) { coffee_xlsx_ffi_str_free(*a); *a = NULL; }
+    if (b != NULL) { coffee_xlsx_ffi_str_free(*b); *b = NULL; }
+}
+
+static coffee_status cxlsx_fp_fill_hl_strs(
+    const coffee_xlsx_hyperlink *link, char **out_target, char **out_display)
+{
+    const char *tgt = (link->is_external != 0u) ? link->target : link->location;
+    coffee_status st = cxlsx_fp_dup_opt(tgt, out_target);
+    if (st == COFFEE_OK) { st = cxlsx_fp_dup_opt(link->display, out_display); }
+    if (st != COFFEE_OK) { cxlsx_fp_free_strs(out_target, out_display); }
+    return st;
+}
+
+COFFEE_API coffee_status coffee_xlsx_ffi_get_hyperlink(
+    const coffee_xlsx *wb, size_t sheet_idx, size_t idx,
+    size_t *out_row, size_t *out_col,
+    char **out_target, char **out_display, int *out_is_external)
+{
+    coffee_xlsx_hyperlink link;
+    coffee_xlsx_range rng;
+    coffee_status st;
+
+    cxlsx_fp_set_pos(out_row, out_col, 0u, 0u);
+    cxlsx_fp_clear_strs(out_target, out_display);
+    if (out_is_external != NULL) { *out_is_external = 0; }
+    st = coffee_xlsx_get_hyperlink(wb, sheet_idx, idx, &link);
+    if (st != COFFEE_OK) { return st; }
+    if (coffee_xlsx_parse_range(link.ref, &rng) == COFFEE_OK) {
+        cxlsx_fp_set_pos(out_row, out_col, (size_t)rng.r0, (size_t)rng.c0);
+    }
+    if (out_is_external != NULL) { *out_is_external = (int)link.is_external; }
+    return cxlsx_fp_fill_hl_strs(&link, out_target, out_display);
+}
+
+static coffee_status cxlsx_fp_fill_cm_strs(
+    const coffee_xlsx_comment_view *cv, char **out_author, char **out_text)
+{
+    coffee_status st = cxlsx_fp_dup_sv(cv->author, out_author);
+    if (st == COFFEE_OK) { st = cxlsx_fp_dup_sv(cv->text, out_text); }
+    if (st != COFFEE_OK) { cxlsx_fp_free_strs(out_author, out_text); }
+    return st;
+}
+
+COFFEE_API coffee_status coffee_xlsx_ffi_comment_at(
+    const coffee_xlsx *wb, size_t sheet_idx, size_t idx,
+    size_t *out_row, size_t *out_col, char **out_author, char **out_text)
+{
+    coffee_xlsx_comment_view cv;
+    coffee_status st;
+
+    cxlsx_fp_set_pos(out_row, out_col, 0u, 0u);
+    cxlsx_fp_clear_strs(out_author, out_text);
+    st = coffee_xlsx_get_comment_at(wb, sheet_idx, idx, &cv);
+    if (st != COFFEE_OK) { return st; }
+    cxlsx_fp_set_pos(out_row, out_col, (size_t)cv.row, (size_t)cv.col);
+    return cxlsx_fp_fill_cm_strs(&cv, out_author, out_text);
+}
 #ifndef COFFEE_XLSX_IMPL_GUARD
 #define COFFEE_XLSX_IMPL_GUARD
 #endif
@@ -149039,6 +149404,52 @@ COFFEE_API int coffee_docx_ffi_get_comment(
     if (rc != (int)COFFEE_OK) { cdocx_ffi_free_comment_outs(out_author, out_date, out_text); }
     return rc;
 }
+
+static const coffee_docx_ppr *cdocx_ffi_init_ppr(
+    const char *style_id, coffee_docx_ppr *ppr)
+{
+    size_t i = 0u;
+    if (style_id == NULL || style_id[0] == '\0') { return NULL; }
+    coffee_docx_ppr_init(ppr);
+    while (i + 1u < sizeof(ppr->style_id) && style_id[i] != '\0') {
+        ppr->style_id[i] = style_id[i];
+        ++i;
+    }
+    ppr->style_id[i] = '\0';
+    return ppr;
+}
+
+COFFEE_API coffee_status coffee_docx_ffi_add_empty_paragraph(
+    coffee_docx *doc, const char *style_id, size_t *out_index)
+{
+    coffee_docx_ppr ppr;
+    coffee_docx_paragraph lp;
+    const coffee_docx_ppr *ppr_ptr;
+    coffee_status st;
+    size_t idx;
+
+    if (doc == NULL) { return COFFEE_ERR_INVALID_ARG; }
+    idx = coffee_docx_paragraph_count(doc);
+    ppr_ptr = cdocx_ffi_init_ppr(style_id, &ppr);
+    st = coffee_docx_add_paragraph(doc, ppr_ptr, &lp);
+    if (st != COFFEE_OK) { return st; }
+    if (out_index != NULL) { *out_index = idx; }
+    return COFFEE_OK;
+}
+
+COFFEE_API coffee_status coffee_docx_ffi_paragraph_add_comment(
+    coffee_docx *doc, size_t para_idx, const char *author,
+    const char *initials, const char *date_iso, const char *text)
+{
+    coffee_docx_paragraph p;
+    coffee_status st;
+
+    if (doc == NULL) { return COFFEE_ERR_INVALID_ARG; }
+    st = coffee_docx_paragraph_at(doc, para_idx, &p);
+    if (st != COFFEE_OK) { return st; }
+    return coffee_docx_paragraph_add_comment(
+        &p, NULL, NULL, author, initials, date_iso, text, NULL, NULL);
+}
 #undef k_seq_tc_pr
 #undef k_seq_tbl_pr
 #undef k_seq_tbl
@@ -149213,6 +149624,17 @@ COFFEE_API coffee_status coffee_pptx_ffi_set_transition_ex(
     const char   *dir,
     int           adv_click,
     unsigned int  adv_tm_ms);
+
+/* Sets horizontal paragraph alignment (`"l"`, `"ctr"`, `"r"`, `"just"`, etc.)
+ * on paragraphs in the shape's `<p:txBody>` and/or vertical text anchor
+ * (`"t"`, `"ctr"`, `"b"`, `"just"`, `"dist"`) on `<a:bodyPr>`. NULL or `""`
+ * leaves that axis unchanged. */
+COFFEE_API coffee_status coffee_pptx_ffi_shape_set_text_align(
+    coffee_pptx *doc,
+    size_t       slide_idx,
+    size_t       shape_idx,
+    const char  *h_align,
+    const char  *v_anchor);
 
 #ifdef __cplusplus
 }
@@ -151618,17 +152040,22 @@ static coffee_status cpptx_parse_bg_dom(
 
 static const char *cpptx_trans_qname(coffee_pptx_transition_kind k)
 {
-    switch (k) {
-        case COFFEE_PPTX_TRANS_FADE:  return "p:fade";
-        case COFFEE_PPTX_TRANS_PUSH:  return "p:push";
-        case COFFEE_PPTX_TRANS_WIPE:  return "p:wipe";
-        case COFFEE_PPTX_TRANS_SPLIT: return "p:split";
-        case COFFEE_PPTX_TRANS_CUT:   return "p:cut";
-        case COFFEE_PPTX_TRANS_COVER: return "p:cover";
-        case COFFEE_PPTX_TRANS_WHEEL: return "p:wheel";
-        case COFFEE_PPTX_TRANS_ZOOM:  return "p:zoom";
-        default:                       return NULL;
-    }
+    static const char *const k_qn[19] = {
+        NULL, "p:fade", "p:push", "p:wipe", "p:split", "p:cut",
+        "p:cover", "p:wheel", "p:zoom", "p:pull", "p:blinds",
+        "p:checker", "p:circle", "p:dissolve", "p:newsflash",
+        "p:plus", "p:random", "p:wedge", "p:diamond"
+    };
+    return ((unsigned)k < 19u) ? k_qn[(unsigned)k] : NULL;
+}
+
+static const char *cpptx_trans_def_dir(coffee_pptx_transition_kind k)
+{
+    static const char *const k_dd[19] = {
+        NULL, NULL, "l", "l", NULL, NULL, "l", NULL, "in",
+        "l", "horz", "horz", NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    };
+    return ((unsigned)k < 19u) ? k_dd[(unsigned)k] : NULL;
 }
 
 static coffee_status cpptx_emit_trans_adv(
@@ -151677,11 +152104,9 @@ static coffee_status cpptx_emit_transition_dom(
             if (tr->thru_black) {
                 st = cpptx_dom_attr_cstr(doc, ch_el, "thruBlk", NULL, "1");
             }
-        } else if (tr->kind == COFFEE_PPTX_TRANS_PUSH ||
-                   tr->kind == COFFEE_PPTX_TRANS_WIPE ||
-                   tr->kind == COFFEE_PPTX_TRANS_COVER) {
+        } else if (cpptx_trans_def_dir(tr->kind) != NULL) {
             st = cpptx_dom_attr_cstr(doc, ch_el, "dir", NULL,
-                                     tr->dir[0] != '\0' ? tr->dir : "l");
+                                     tr->dir[0] != '\0' ? tr->dir : cpptx_trans_def_dir(tr->kind));
         } else if (tr->kind == COFFEE_PPTX_TRANS_SPLIT) {
             st = cpptx_dom_attr_cstr(doc, ch_el, "orient", NULL,
                                      tr->orient[0] != '\0' ? tr->orient : "horz");
@@ -151692,12 +152117,22 @@ static coffee_status cpptx_emit_transition_dom(
         } else if (tr->kind == COFFEE_PPTX_TRANS_WHEEL) {
             uint32_t spk = (tr->spokes >= 1u && tr->spokes <= 8u) ? tr->spokes : 4u;
             st = cpptx_dom_attr_u32(doc, ch_el, "spokes", spk);
-        } else if (tr->kind == COFFEE_PPTX_TRANS_ZOOM) {
-            st = cpptx_dom_attr_cstr(doc, ch_el, "dir", NULL,
-                                     tr->dir[0] != '\0' ? tr->dir : "in");
         }
     }
     return st;
+}
+
+static int cpptx_trans_parse_kind(coffee_xml_sv lsv, coffee_pptx_transition_kind *out)
+{
+    size_t tk;
+    for (tk = 1u; tk <= (size_t)COFFEE_PPTX_TRANS_DIAMOND; ++tk) {
+        const char *qn = cpptx_trans_qname((coffee_pptx_transition_kind)tk);
+        if (qn != NULL && coffee_xml_sv_eq_cstr(lsv, qn + 2)) {
+            *out = (coffee_pptx_transition_kind)tk;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void cpptx_parse_transition_dom(
@@ -151735,15 +152170,10 @@ static void cpptx_parse_transition_dom(
     while (ch != COFFEE_XML_NULL_IDX) {
         if (doc->nodes[ch].kind == (uint16_t)COFFEE_XML_NODE_ELEMENT) {
             coffee_xml_sv lsv = coffee_xml_str(doc, doc->nodes[ch].local_id);
-            if (coffee_xml_sv_eq_cstr(lsv, "fade"))       out_tr->kind = COFFEE_PPTX_TRANS_FADE;
-            else if (coffee_xml_sv_eq_cstr(lsv, "push"))  out_tr->kind = COFFEE_PPTX_TRANS_PUSH;
-            else if (coffee_xml_sv_eq_cstr(lsv, "wipe"))  out_tr->kind = COFFEE_PPTX_TRANS_WIPE;
-            else if (coffee_xml_sv_eq_cstr(lsv, "split")) out_tr->kind = COFFEE_PPTX_TRANS_SPLIT;
-            else if (coffee_xml_sv_eq_cstr(lsv, "cut"))   out_tr->kind = COFFEE_PPTX_TRANS_CUT;
-            else if (coffee_xml_sv_eq_cstr(lsv, "cover")) out_tr->kind = COFFEE_PPTX_TRANS_COVER;
-            else if (coffee_xml_sv_eq_cstr(lsv, "wheel")) out_tr->kind = COFFEE_PPTX_TRANS_WHEEL;
-            else if (coffee_xml_sv_eq_cstr(lsv, "zoom"))  out_tr->kind = COFFEE_PPTX_TRANS_ZOOM;
-            else { ch = doc->nodes[ch].next_sibling; continue; }
+            if (!cpptx_trans_parse_kind(lsv, &out_tr->kind)) {
+                ch = doc->nodes[ch].next_sibling;
+                continue;
+            }
 
             if (cpptx_dom_get_attr(doc, ch, "thruBlk", &vsv) && cpptx_parse_bool_sv(vsv, &bv)) {
                 out_tr->thru_black = bv;
@@ -155981,15 +156411,11 @@ COFFEE_API void coffee_pptx_transition_init(
     tr->speed            = COFFEE_PPTX_SPEED_MED;
     tr->advance_on_click = 1;
     tr->spokes           = 4u;
-    if (kind == COFFEE_PPTX_TRANS_PUSH ||
-        kind == COFFEE_PPTX_TRANS_WIPE ||
-        kind == COFFEE_PPTX_TRANS_COVER) {
-        cpptx_copy_cstr_fixed(tr->dir, sizeof(tr->dir), "l");
+    if (cpptx_trans_def_dir(kind) != NULL) {
+        cpptx_copy_cstr_fixed(tr->dir, sizeof(tr->dir), cpptx_trans_def_dir(kind));
     } else if (kind == COFFEE_PPTX_TRANS_SPLIT) {
         cpptx_copy_cstr_fixed(tr->orient, sizeof(tr->orient), "horz");
         cpptx_copy_cstr_fixed(tr->dir, sizeof(tr->dir), "out");
-    } else if (kind == COFFEE_PPTX_TRANS_ZOOM) {
-        cpptx_copy_cstr_fixed(tr->dir, sizeof(tr->dir), "in");
     }
 }
 
@@ -156000,7 +156426,7 @@ COFFEE_API coffee_status coffee_pptx_set_transition(
 {
     cpptx_slide *sl;
     if (pres == NULL || tr == NULL || slide_idx >= pres->slide_count ||
-        (int)tr->kind < 0 || (int)tr->kind > (int)COFFEE_PPTX_TRANS_ZOOM) {
+        (int)tr->kind < 0 || (int)tr->kind > (int)COFFEE_PPTX_TRANS_DIAMOND) {
         return COFFEE_ERR_INVALID_ARG;
     }
     sl = pres->slides[slide_idx];
@@ -161842,7 +162268,7 @@ COFFEE_API coffee_status coffee_pptx_ffi_set_transition(
     coffee_status          st;
 
     if (pres == NULL ||
-        transition_kind < 0 || transition_kind > (int)COFFEE_PPTX_TRANS_ZOOM ||
+        transition_kind < 0 || transition_kind > (int)COFFEE_PPTX_TRANS_DIAMOND ||
         speed < 0 || speed > (int)COFFEE_PPTX_SPEED_SLOW) {
         cpptx_set_error(pres, COFFEE_ERR_INVALID_ARG, "Invalid transition argument");
         return COFFEE_ERR_INVALID_ARG;
@@ -162822,7 +163248,7 @@ static void cpptx_tr_apply_dir(coffee_pptx_transition *tr, const char *dir) {
 }
 
 static int cpptx_tr_kind_speed_ok(int kind, int speed) {
-    if (kind < 0 || kind > (int)COFFEE_PPTX_TRANS_ZOOM) { return 0; }
+    if (kind < 0 || kind > (int)COFFEE_PPTX_TRANS_DIAMOND) { return 0; }
     return speed >= 0 && speed <= (int)COFFEE_PPTX_SPEED_SLOW;
 }
 
@@ -162847,6 +163273,88 @@ COFFEE_API coffee_status coffee_pptx_ffi_set_transition_ex(
     }
     cpptx_tr_apply_dir(&tr, dir);
     return coffee_pptx_set_transition(doc, slide_idx, &tr);
+}
+
+static int cpptx_al_streq(const char *a, const char *b) {
+    size_t i = 0u;
+    while (a[i] != '\0' && a[i] == b[i]) { i++; }
+    return a[i] == b[i];
+}
+
+static int cpptx_al_parse_h(const char *s, coffee_dml_text_align *out) {
+    static const char *const k_names[7] = {
+        "l", "ctr", "r", "just", "justLow", "dist", "thaiDist"
+    };
+    size_t i;
+    if (s == NULL || s[0] == '\0') { return 0; }
+    for (i = 0u; i < 7u; ++i) {
+        if (cpptx_al_streq(s, k_names[i])) {
+            *out = (coffee_dml_text_align)(i + 1u);
+            return 1;
+        }
+    }
+    return -1;
+}
+
+static int cpptx_al_parse_v(const char *s, coffee_dml_text_anchor *out) {
+    static const char *const k_names[5] = { "t", "ctr", "b", "just", "dist" };
+    size_t i;
+    if (s == NULL || s[0] == '\0') { return 0; }
+    for (i = 0u; i < 5u; ++i) {
+        if (cpptx_al_streq(s, k_names[i])) {
+            *out = (coffee_dml_text_anchor)(i + 1u);
+            return 1;
+        }
+    }
+    return -1;
+}
+
+static void cpptx_al_apply_paras(coffee_dml_tx_body *tb, coffee_dml_text_align algn) {
+    size_t i;
+    for (i = 0u; i < tb->para_count; ++i) {
+        tb->paras[i].ppr.present = 1u;
+        tb->paras[i].ppr.algn = algn;
+    }
+}
+
+static coffee_dml_shape *cpptx_al_shape_mut(
+    coffee_pptx *doc, size_t slide_idx, size_t shape_idx) {
+    const coffee_dml_shape *ro = coffee_pptx_slide_shape_at(doc, slide_idx, shape_idx);
+    if (ro == NULL) { return NULL; }
+    return coffee_pptx_slide_shape_mut_by_id(doc, slide_idx, ro->id);
+}
+
+static int cpptx_al_parse_both(
+    const char *h_align, const char *v_anchor,
+    coffee_dml_text_align *out_h, coffee_dml_text_anchor *out_v,
+    int *out_has_h, int *out_has_v) {
+    *out_has_h = cpptx_al_parse_h(h_align, out_h);
+    *out_has_v = cpptx_al_parse_v(v_anchor, out_v);
+    return (*out_has_h >= 0 && *out_has_v >= 0);
+}
+
+static void cpptx_al_apply(
+    coffee_dml_tx_body *tb, int has_h, coffee_dml_text_align algn,
+    int has_v, coffee_dml_text_anchor anc) {
+    if (has_v > 0) { tb->body_pr.anchor = anc; }
+    if (has_h > 0) { cpptx_al_apply_paras(tb, algn); }
+}
+
+COFFEE_API coffee_status coffee_pptx_ffi_shape_set_text_align(
+    coffee_pptx *doc, size_t slide_idx, size_t shape_idx,
+    const char *h_align, const char *v_anchor) {
+    coffee_dml_text_align algn = COFFEE_DML_ALIGN_INHERIT;
+    coffee_dml_text_anchor anc = COFFEE_DML_ANCHOR_INHERIT;
+    coffee_dml_shape *sh;
+    int has_h = 0, has_v = 0;
+    if (doc == NULL || !cpptx_al_parse_both(
+            h_align, v_anchor, &algn, &anc, &has_h, &has_v)) {
+        return COFFEE_ERR_INVALID_ARG;
+    }
+    sh = cpptx_al_shape_mut(doc, slide_idx, shape_idx);
+    if (sh == NULL || !sh->has_tx_body) { return COFFEE_ERR_NOT_FOUND; }
+    cpptx_al_apply(&sh->tx_body, has_h, algn, has_v, anc);
+    return COFFEE_OK;
 }
 #ifndef COFFEE_PPTX_STREAM_PRIV_H
 #define COFFEE_PPTX_STREAM_PRIV_H

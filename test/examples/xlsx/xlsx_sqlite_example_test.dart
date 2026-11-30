@@ -42,7 +42,7 @@ Future<void> exampleMain() async {
   stmt.execute(['Alice', 'alice@example.com']);
   stmt.execute(['Bob', 'bob@example.com']);
   stmt.execute(['Charlie', 'charlie@example.com']);
-  stmt.dispose();
+  stmt.close();
 
   final pStmt = db.prepare(
     'INSERT INTO products (name, price, stock) VALUES (?, ?, ?)',
@@ -51,7 +51,7 @@ Future<void> exampleMain() async {
   pStmt.execute(['Mouse', 25.50, 100]);
   pStmt.execute(['Monitor', 200.00, 50]);
   pStmt.execute(['Keyboard', 45.00, 0]); // Out of stock
-  pStmt.dispose();
+  pStmt.close();
 
   // Define exports
   final exports = [
@@ -65,7 +65,7 @@ Future<void> exampleMain() async {
 
   await exportSqliteToXlsx(db, fs.file('out/sqlite_example.xlsx'), exports, fs);
 
-  db.dispose();
+  db.close();
   print('Created sqlite_example.xlsx');
 }
 

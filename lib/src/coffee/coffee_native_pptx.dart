@@ -131,6 +131,17 @@ final class _PptxFns {
           Int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>),
           int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>)>(
           'coffee_pptx_ffi_set_core_prop');
+  final Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>) getCoreProp =
+      coffeeLib.lookupFunction<
+          Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>),
+          Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>(
+          'coffee_pptx_ffi_get_core_prop');
+  final int Function(Pointer<Void>, int, int, Pointer<Utf8>, Pointer<Utf8>)
+      shapeSetTextAlign = coffeeLib.lookupFunction<
+          Int Function(
+              Pointer<Void>, Size, Size, Pointer<Utf8>, Pointer<Utf8>),
+          int Function(Pointer<Void>, int, int, Pointer<Utf8>, Pointer<Utf8>)>(
+          'coffee_pptx_ffi_shape_set_text_align');
   final int Function(Pointer<Void>, int, Pointer<Utf8>) setNotes = coffeeLib
       .lookupFunction<Int Function(Pointer<Void>, Size, Pointer<Utf8>),
           int Function(Pointer<Void>, int, Pointer<Utf8>)>(
@@ -160,8 +171,16 @@ final _pptxFns = _PptxFns();
 
 /// Native PresentationML (.pptx) wrapper backed by `coffee_pptx_ffi_*`.
 class CoffeePptx {
+  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((handle) {
+    if (handle != nullptr) {
+      _pptxFns.close(handle);
+    }
+  });
+
   Pointer<Void> _handle;
-  CoffeePptx._(this._handle);
+  CoffeePptx._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   Pointer<Void> get _ptr {
     if (_handle == nullptr) {
@@ -485,6 +504,33 @@ class CoffeePptx {
         );
       });
 
+  String? getCoreProp(String key) => using((arena) {
+        final ptr = _pptxFns.getCoreProp(
+          _ptr,
+          key.toNativeUtf8(allocator: arena),
+        );
+        return takeNullableNativeString(ptr, _pptxFns.strFree);
+      });
+
+  void setShapeTextAlign(
+    int slideIndex,
+    int shapeIndex, {
+    String? hAlign,
+    String? vAnchor,
+  }) =>
+      using((arena) {
+        checkCoffeeStatus(
+          _pptxFns.shapeSetTextAlign(
+            _ptr,
+            slideIndex,
+            shapeIndex,
+            optUtf8(arena, hAlign),
+            optUtf8(arena, vAnchor),
+          ),
+          'pptx.setShapeTextAlign',
+        );
+      });
+
   void setNotes(int slideIndex, String notesUtf8) => using((arena) {
         checkCoffeeStatus(
           _pptxFns.setNotes(
@@ -535,6 +581,7 @@ class CoffeePptx {
 
   void close() {
     if (_handle != nullptr) {
+      _finalizer.detach(this);
       _pptxFns.close(_handle);
       _handle = nullptr;
     }

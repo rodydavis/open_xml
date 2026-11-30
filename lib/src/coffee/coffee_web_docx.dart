@@ -9,8 +9,16 @@ import 'coffee_web_runtime.dart';
 
 /// Web WordprocessingML (.docx) wrapper backed by `coffee_docx_ffi_*`.
 class CoffeeDocx {
+  static final Finalizer<int> _finalizer = Finalizer((handle) {
+    if (handle != 0) {
+      webAbi.callVoid('coffee_docx_ffi_close', [handle.toJS]);
+    }
+  });
+
   int _handle;
-  CoffeeDocx._(this._handle);
+  CoffeeDocx._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   int get _ptr {
     if (_handle == 0) {
@@ -122,6 +130,42 @@ class CoffeeDocx {
             [_ptr.toJS, s.str(text), s.optStr(styleId)],
           ),
           'docx.addParagraph',
+        );
+      });
+
+  int addEmptyParagraph({String? styleId}) => webAbi.withScope((s) {
+        final outIdx = s.zeroU32();
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_docx_ffi_add_empty_paragraph',
+            [_ptr.toJS, s.optStr(styleId), outIdx.toJS],
+          ),
+          'docx.addEmptyParagraph',
+        );
+        return webAbi.rt.readU32(outIdx);
+      });
+
+  void paragraphAddComment(
+    int paraIndex, {
+    required String author,
+    String? initials,
+    String? dateIso,
+    required String text,
+  }) =>
+      webAbi.withScope((s) {
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_docx_ffi_paragraph_add_comment',
+            [
+              _ptr.toJS,
+              paraIndex.toJS,
+              s.str(author),
+              s.optStr(initials),
+              s.optStr(dateIso),
+              s.str(text),
+            ],
+          ),
+          'docx.paragraphAddComment',
         );
       });
 
@@ -237,15 +281,27 @@ class CoffeeDocx {
           ),
           'docx.getComment',
         );
-        return CoffeeDocxComment(
-          id: webAbi.rt.readI32(outId),
-          author: webAbi.takeString(
-              webAbi.rt.readU32(outAuthor), 'coffee_docx_ffi_str_free'),
-          date: webAbi.takeString(
-              webAbi.rt.readU32(outDate), 'coffee_docx_ffi_str_free'),
-          text: webAbi.takeString(
-              webAbi.rt.readU32(outText), 'coffee_docx_ffi_str_free'),
-        );
+        final authorPtr = webAbi.rt.readU32(outAuthor);
+        final datePtr = webAbi.rt.readU32(outDate);
+        final textPtr = webAbi.rt.readU32(outText);
+        try {
+          return CoffeeDocxComment(
+            id: webAbi.rt.readI32(outId),
+            author: authorPtr == 0 ? '' : webAbi.rt.readCString(authorPtr),
+            date: datePtr == 0 ? '' : webAbi.rt.readCString(datePtr),
+            text: textPtr == 0 ? '' : webAbi.rt.readCString(textPtr),
+          );
+        } finally {
+          if (authorPtr != 0) {
+            webAbi.callVoid('coffee_docx_ffi_str_free', [authorPtr.toJS]);
+          }
+          if (datePtr != 0) {
+            webAbi.callVoid('coffee_docx_ffi_str_free', [datePtr.toJS]);
+          }
+          if (textPtr != 0) {
+            webAbi.callVoid('coffee_docx_ffi_str_free', [textPtr.toJS]);
+          }
+        }
       });
 
   int mergeRuns() => webAbi.withScope((s) {
@@ -269,6 +325,7 @@ class CoffeeDocx {
 
   void close() {
     if (_handle != 0) {
+      _finalizer.detach(this);
       webAbi.callVoid('coffee_docx_ffi_close', [_handle.toJS]);
       _handle = 0;
     }

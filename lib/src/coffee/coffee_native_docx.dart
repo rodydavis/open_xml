@@ -118,14 +118,35 @@ final class _DocxFns {
       coffeeLib.lookupFunction<Int Function(Pointer<Void>, Pointer<Size>),
           int Function(Pointer<Void>, Pointer<Size>)>(
           'coffee_docx_ffi_simplify_redlines');
+  final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Size>)
+      addEmptyParagraph = coffeeLib.lookupFunction<
+          Int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Size>),
+          int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Size>)>(
+          'coffee_docx_ffi_add_empty_paragraph');
+  final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>,
+      Pointer<Utf8>, Pointer<Utf8>) paragraphAddComment = coffeeLib
+      .lookupFunction<
+          Int Function(Pointer<Void>, Size, Pointer<Utf8>, Pointer<Utf8>,
+              Pointer<Utf8>, Pointer<Utf8>),
+          int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>,
+              Pointer<Utf8>, Pointer<Utf8>)>(
+          'coffee_docx_ffi_paragraph_add_comment');
 }
 
 final _docxFns = _DocxFns();
 
 /// Native WordprocessingML (.docx) wrapper backed by `coffee_docx_ffi_*`.
 class CoffeeDocx {
+  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((handle) {
+    if (handle != nullptr) {
+      _docxFns.close(handle);
+    }
+  });
+
   Pointer<Void> _handle;
-  CoffeeDocx._(this._handle);
+  CoffeeDocx._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   Pointer<Void> get _ptr {
     if (_handle == nullptr) {
@@ -211,6 +232,36 @@ class CoffeeDocx {
             optUtf8(arena, styleId),
           ),
           'docx.addParagraph',
+        );
+      });
+
+  int addEmptyParagraph({String? styleId}) => using((arena) {
+        final outIdx = arena<Size>();
+        checkCoffeeStatus(
+          _docxFns.addEmptyParagraph(_ptr, optUtf8(arena, styleId), outIdx),
+          'docx.addEmptyParagraph',
+        );
+        return outIdx.value;
+      });
+
+  void paragraphAddComment(
+    int paraIndex, {
+    required String author,
+    String? initials,
+    String? dateIso,
+    required String text,
+  }) =>
+      using((arena) {
+        checkCoffeeStatus(
+          _docxFns.paragraphAddComment(
+            _ptr,
+            paraIndex,
+            author.toNativeUtf8(allocator: arena),
+            optUtf8(arena, initials),
+            optUtf8(arena, dateIso),
+            text.toNativeUtf8(allocator: arena),
+          ),
+          'docx.paragraphAddComment',
         );
       });
 
@@ -309,12 +360,21 @@ class CoffeeDocx {
           _docxFns.getComment(_ptr, index, outId, outAuthor, outDate, outText),
           'docx.getComment',
         );
-        return CoffeeDocxComment(
-          id: outId.value,
-          author: takeNativeString(outAuthor.value, _docxFns.strFree),
-          date: takeNativeString(outDate.value, _docxFns.strFree),
-          text: takeNativeString(outText.value, _docxFns.strFree),
-        );
+        final authorPtr = outAuthor.value;
+        final datePtr = outDate.value;
+        final textPtr = outText.value;
+        try {
+          return CoffeeDocxComment(
+            id: outId.value,
+            author: authorPtr == nullptr ? '' : decodeNativeUtf8(authorPtr),
+            date: datePtr == nullptr ? '' : decodeNativeUtf8(datePtr),
+            text: textPtr == nullptr ? '' : decodeNativeUtf8(textPtr),
+          );
+        } finally {
+          if (authorPtr != nullptr) _docxFns.strFree(authorPtr);
+          if (datePtr != nullptr) _docxFns.strFree(datePtr);
+          if (textPtr != nullptr) _docxFns.strFree(textPtr);
+        }
       });
 
   int mergeRuns() => using((arena) {
@@ -332,6 +392,7 @@ class CoffeeDocx {
 
   void close() {
     if (_handle != nullptr) {
+      _finalizer.detach(this);
       _docxFns.close(_handle);
       _handle = nullptr;
     }

@@ -37,7 +37,13 @@ class Worksheet {
   Worksheet(this.name, this.id);
 
   Row addRow() {
-    final row = Row(_rows.length + 1);
+    var maxIndex = 0;
+    for (final existing in _rows) {
+      if (existing.index > maxIndex) {
+        maxIndex = existing.index;
+      }
+    }
+    final row = Row(maxIndex + 1);
     _rows.add(row);
     return row;
   }

@@ -73,6 +73,10 @@ class Presentation {
       final sz = deck.slideSize;
       if (sz.cxEmu > 0) _slideWidth = sz.cxEmu;
       if (sz.cyEmu > 0) _slideHeight = sz.cyEmu;
+      final coreTitle = deck.getCoreProp('title');
+      if (coreTitle != null && coreTitle.isNotEmpty) {
+        title = coreTitle;
+      }
 
       final count = deck.slideCount;
       for (var i = 0; i < count; i++) {
@@ -164,12 +168,17 @@ class Presentation {
   Map<int, String> _extractPlaceholderTypes(String slideXml) {
     final map = <int, String>{};
     if (slideXml.isEmpty) return map;
-    for (final m in RegExp(
-      r'<p:cNvPr[^>]*\bid="(\d+)"[^>]*>.*?<p:ph[^>]*\btype="([^"]+)"',
+    final idRe = RegExp(r'<p:cNvPr[^>]*\bid="(\d+)"');
+    final phRe = RegExp(r'<p:ph[^>]*\btype="([^"]+)"');
+    for (final block in RegExp(
+      r'<p:(sp|pic)\b[^>]*>(.*?)</p:\1>',
       dotAll: true,
     ).allMatches(slideXml)) {
-      final id = int.tryParse(m.group(1)!);
-      final type = m.group(2);
+      final body = block.group(2)!;
+      final idMatch = idRe.firstMatch(body);
+      final phMatch = phRe.firstMatch(body);
+      final id = idMatch != null ? int.tryParse(idMatch.group(1)!) : null;
+      final type = phMatch?.group(1);
       if (id != null && type != null) {
         map[id] = type;
       }
@@ -317,7 +326,7 @@ class Presentation {
 
   /// Validates the presentation via `CoffeeValidator`.
   Future<(bool, List<String>)> validate() async {
-    final bytes = _packageBytes ?? await _buildBytes();
+    final bytes = await _buildBytes();
     return await validateBytes(bytes);
   }
 
@@ -411,6 +420,9 @@ class Presentation {
           final h = el.height ?? 2743200;
           deck.addVideo(slideIdx, bytes, x, y, w, h);
         }
+      } else if (el is SlideShape) {
+        final rect = resolveElementBounds(slide, el);
+        deck.addTextBox(slideIdx, rect.x, rect.y, rect.width, rect.height, '');
       }
     }
 
@@ -473,10 +485,11 @@ class Presentation {
       rect.height,
       '',
     );
+    final shapeIdx = deck.shapeCount(slideIdx) - 1;
     for (final run in el.runs) {
       final fontPt = run.fontSize == null
           ? 0.0
-          : (run.fontSize! >= 200
+          : (run.fontSize! >= 1000
               ? run.fontSize! / 100.0
               : run.fontSize!.toDouble());
       final rgb24 = run.color != null ? _parseRgb24(run.color!) : 0xFFFFFFFF;
@@ -490,6 +503,14 @@ class Presentation {
         bold: run.isBold,
         italic: run.isItalic,
         url: run.url,
+      );
+    }
+    if (el.align != null || el.verticalAlign != null) {
+      deck.setShapeTextAlign(
+        slideIdx,
+        shapeIdx,
+        hAlign: el.align,
+        vAnchor: el.verticalAlign,
       );
     }
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared Native DynamicLibrary singleton and FFI memory/string helpers.
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
@@ -43,11 +44,18 @@ Uint8List takeNativeBytes(
   }
 }
 
+/// Decodes a NUL-terminated native UTF-8 string with `allowMalformed: true`.
+String decodeNativeUtf8(Pointer<Utf8> ptr) {
+  final len = ptr.length;
+  if (len == 0) return '';
+  return utf8.decode(ptr.cast<Uint8>().asTypedList(len), allowMalformed: true);
+}
+
 /// Reads an owned C UTF-8 string and frees it via [freeFn].
 String takeNativeString(Pointer<Utf8> ptr, FreeStrDart freeFn) {
   if (ptr == nullptr) return '';
   try {
-    return ptr.toDartString();
+    return decodeNativeUtf8(ptr);
   } finally {
     freeFn(ptr);
   }
@@ -57,7 +65,7 @@ String takeNativeString(Pointer<Utf8> ptr, FreeStrDart freeFn) {
 String? takeNullableNativeString(Pointer<Utf8> ptr, FreeStrDart freeFn) {
   if (ptr == nullptr) return null;
   try {
-    return ptr.toDartString();
+    return decodeNativeUtf8(ptr);
   } finally {
     freeFn(ptr);
   }

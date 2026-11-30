@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:open_xml/src/coffee/coffee_bridge.dart';
+import 'package:open_xml/src/util/media_utils.dart';
 import 'package:test/test.dart';
 
 /// Minimal valid 1x1 red PNG bytes.
@@ -293,6 +294,167 @@ void main() {
       expect(reopened.commentCount(0), equals(1));
       expect(reopened.getComment(0, 0), equals('Check contrast'));
       reopened.close();
+    });
+
+    test('setShapeTextAlign and getCoreProp round-trip', () {
+      final deck = CoffeePptx.createBlank();
+      deck.setCoreProp('title', 'Quarterly Deck');
+      expect(deck.getCoreProp('title'), equals('Quarterly Deck'));
+      expect(deck.getCoreProp('subject'), isNull);
+      deck.addTextBox(0, 457200, 457200, 4000000, 914400, 'Centered');
+      final shapeIdx = deck.shapeCount(0) - 1;
+      deck.setShapeTextAlign(0, shapeIdx, hAlign: 'ctr', vAnchor: 'ctr');
+      final bytes = deck.saveMem();
+      deck.close();
+
+      final report = CoffeeValidator.validateMem(bytes);
+      expect(report.valid, isTrue,
+          reason: '${report.errors.map((e) => e.message)}');
+
+      final reopened = CoffeePptx.openMem(bytes);
+      expect(reopened.getCoreProp('title'), equals('Quarterly Deck'));
+      reopened.close();
+
+      final pkg = CoffeePackage.openMem(bytes);
+      final slideXml = utf8.decode(pkg.readPart('/ppt/slides/slide1.xml'));
+      expect(slideXml, contains('algn="ctr"'));
+      expect(slideXml, contains('anchor="ctr"'));
+      pkg.close();
+    });
+  });
+
+  group('Stage B Wave 1 parity bindings & safety', () {
+    test('CoffeeZipReader reads raw ZIP entries including [Content_Types].xml',
+        () {
+      final builder = CoffeeZipBuilder();
+      final hello = Uint8List.fromList(utf8.encode('hello zip'));
+      final meta = Uint8List.fromList(utf8.encode('<Types/>'));
+      builder.addEntry('dir/hello.txt', hello);
+      builder.addEntry('[Content_Types].xml', meta);
+      final zipBytes = builder.finish();
+      builder.close();
+
+      final reader = CoffeeZipReader.openMem(zipBytes);
+      expect(reader.entryCount, equals(2));
+      expect(reader.entryNames,
+          containsAll(<String>['dir/hello.txt', '[Content_Types].xml']));
+      final idx = reader.entryNames.indexOf('dir/hello.txt');
+      expect(reader.entryName(idx), equals('dir/hello.txt'));
+      expect(reader.readEntry(idx), equals(hello));
+      reader.close();
+    });
+
+    test('CoffeeXlsx addHyperlinkEx, getHyperlink, getCellCachedType, commentAt',
+        () {
+      final wb = CoffeeXlsx.createBlank();
+      wb.addSheet('Details');
+      wb.setNumber(0, 0, 0, 15.0);
+      wb.setNumber(0, 1, 0, 25.0);
+      wb.setFormula(0, 2, 0, 'SUM(A1:A2)');
+      wb.recalc();
+      expect(wb.getCellCachedType(0, 2, 0), greaterThan(0));
+
+      wb.addHyperlinkEx(
+        0,
+        0,
+        1,
+        'https://example.org',
+        display: 'ExtLink',
+        isExternal: true,
+      );
+      wb.addHyperlinkEx(
+        0,
+        1,
+        1,
+        'Details!B5',
+        display: 'Jump',
+        isExternal: false,
+      );
+      expect(wb.hyperlinkCount(0), equals(2));
+
+      // Comment far outside usedRange
+      wb.setComment(0, 40, 8, 'Far note', author: 'Auditor');
+      expect(wb.commentCount(0), equals(1));
+      final cmAt = wb.commentAt(0, 0);
+      expect(cmAt.row, equals(40));
+      expect(cmAt.col, equals(8));
+      expect(cmAt.author, equals('Auditor'));
+      expect(cmAt.text, equals('Far note'));
+
+      final bytes = wb.saveMem();
+      wb.close();
+
+      final report = CoffeeValidator.validateMem(bytes);
+      expect(report.valid, isTrue,
+          reason: '${report.errors.map((e) => e.message)}');
+
+      final reopened = CoffeeXlsx.openMem(bytes);
+      expect(reopened.hyperlinkCount(0), equals(2));
+      final hl0 = reopened.getHyperlink(0, 0);
+      expect(hl0.row, equals(0));
+      expect(hl0.col, equals(1));
+      expect(hl0.target, equals('https://example.org'));
+      expect(hl0.display, equals('ExtLink'));
+      expect(hl0.isExternal, isTrue);
+
+      final hl1 = reopened.getHyperlink(0, 1);
+      expect(hl1.row, equals(1));
+      expect(hl1.col, equals(1));
+      expect(hl1.target, equals('Details!B5'));
+      expect(hl1.display, equals('Jump'));
+      expect(hl1.isExternal, isFalse);
+
+      final reopenedCm = reopened.commentAt(0, 0);
+      expect(reopenedCm.row, equals(40));
+      expect(reopenedCm.col, equals(8));
+      expect(reopenedCm.author, equals('Auditor'));
+      expect(reopenedCm.text, equals('Far note'));
+      reopened.close();
+    });
+
+    test('CoffeeDocx addEmptyParagraph and paragraphAddComment', () {
+      final doc = CoffeeDocx.createBlank();
+      final beforeCount = doc.paragraphCount;
+      final idx = doc.addEmptyParagraph(styleId: 'Heading2');
+      expect(doc.paragraphCount, equals(beforeCount + 1));
+      expect(doc.paragraphRunCount(idx), equals(0));
+      expect(doc.paragraphStyleId(idx), equals('Heading2'));
+      doc.addRun(idx, 'Section Title', bold: true);
+      doc.paragraphAddComment(
+        idx,
+        author: 'Editor',
+        initials: 'ED',
+        dateIso: '2026-01-15T10:00:00Z',
+        text: 'Inline comment',
+      );
+      // Must not duplicate the paragraph
+      expect(doc.paragraphCount, equals(beforeCount + 1));
+
+      final bytes = doc.saveMem();
+      doc.close();
+
+      final report = CoffeeValidator.validateMem(bytes);
+      expect(report.valid, isTrue,
+          reason: '${report.errors.map((e) => e.message)}');
+
+      final reopened = CoffeeDocx.openMem(bytes);
+      expect(reopened.paragraphCount, equals(beforeCount + 1));
+      expect(reopened.paragraphText(idx), equals('Section Title'));
+      expect(reopened.commentCount, equals(1));
+      final cm = reopened.getComment(0);
+      expect(cm.author, equals('Editor'));
+      expect(cm.text, equals('Inline comment'));
+      reopened.close();
+    });
+
+    test('MediaUtils.getImageDimensions handles Uint8List subviews', () {
+      final padded = Uint8List(16 + _png1x1.length);
+      padded.setRange(16, 16 + _png1x1.length, _png1x1);
+      final subview = Uint8List.sublistView(padded, 16);
+      final dims = MediaUtils.getImageDimensions(subview);
+      expect(dims, isNotNull);
+      expect(dims!.width, equals(1));
+      expect(dims.height, equals(1));
     });
   });
 }

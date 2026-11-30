@@ -33,7 +33,20 @@ Add `open_xml` to your `pubspec.yaml`:
 
 ```dart
 dependencies:
-  open_xml: ^0.3.0
+  open_xml: ^1.0.0
+```
+
+### Web & Flutter Web Setup
+
+On native platforms (mobile/desktop/CLI), `open_xml` loads its native `coffee` library automatically via Dart Native Assets. On Web (`dart2js` / `dart2wasm`) and Flutter Web, call `ensureCoffeeInitialized()` before using the API and serve `assets/coffee.wasm` alongside your app (or pass a custom `wasmUri` to `ensureCoffeeInitialized(wasmUri: ...)`):
+
+```dart
+import 'package:open_xml/open_xml.dart';
+
+Future<void> main() async {
+  await ensureCoffeeInitialized();
+  // Ready to create, edit, or validate .docx, .xlsx, and .pptx files
+}
 ```
 
 And check out the guides below to get started with each document type:

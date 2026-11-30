@@ -141,6 +141,7 @@ final class WasmRuntime {
   double readF64(int addr) => _dv.getFloat64(addr, true);
   void writeU32(int addr, int v) => _dv.setUint32(addr, v.toUnsigned(32), true);
   void writeI32(int addr, int v) => _dv.setInt32(addr, v, true);
+  void writeF64(int addr, double v) => _dv.setFloat64(addr, v, true);
 
   int readI64(int addr) {
     final dv = _dv;
@@ -221,7 +222,11 @@ final class WebScope {
     return p;
   }
 
-  int zeroF64() => alloc(8);
+  int zeroF64() {
+    final p = alloc(8);
+    _rt.writeF64(p, 0.0);
+    return p;
+  }
 
   JSAny str(String v) {
     final sp = _rt.allocCString(v);
@@ -322,8 +327,8 @@ WebAbi get webAbi {
 }
 
 Future<void> initWebCoffee([Object? wasmSource]) async {
-  if (_webAbi != null && wasmSource == null) return;
-  if (wasmSource == null && _pendingInit != null) {
+  if (_webAbi != null) return;
+  if (_pendingInit != null) {
     return _pendingInit;
   }
   final fut = WasmRuntime.instantiate(wasmSource).then((rt) {

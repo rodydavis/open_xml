@@ -49,24 +49,8 @@ String _readCStringPtr(Pointer<Char> ptr) {
       : utf8.decode(u8.asTypedList(len), allowMalformed: true);
 }
 
-Pointer<Void> _mallocZeroPtrs(int count) {
-  final proc = DynamicLibrary.process();
-  final callocFn = proc.lookupFunction<
-      Pointer<Void> Function(Size, Size),
-      Pointer<Void> Function(int, int)>('calloc');
-  return callocFn(count, sizeOf<Pointer<Void>>());
-}
-
-void _freeSysPtr(Pointer<Void> p) {
-  final proc = DynamicLibrary.process();
-  final freeFn = proc.lookupFunction<
-      Void Function(Pointer<Void>),
-      void Function(Pointer<Void>)>('free');
-  freeFn(p);
-}
-
 String? _dladdrPath(Pointer<Void> addr) {
-  final info = _mallocZeroPtrs(4).cast<Pointer<Char>>();
+  final info = calloc<Pointer<Char>>(4);
   try {
     final dladdr = DynamicLibrary.process()
         .lookupFunction<_DlAddrC, _DlAddrDart>('dladdr');
@@ -74,7 +58,7 @@ String? _dladdrPath(Pointer<Void> addr) {
     final path = _readCStringPtr(info.value);
     return path.isEmpty ? null : path;
   } finally {
-    _freeSysPtr(info.cast<Void>());
+    calloc.free(info);
   }
 }
 
@@ -127,7 +111,9 @@ DynamicLibrary openCoffeeNativeLibrary() {
   }
   final assetPath = resolveNativeAssetPath();
   if (assetPath != null) {
-    return DynamicLibrary.open(assetPath);
+    try {
+      return DynamicLibrary.open(assetPath);
+    } catch (_) {}
   }
   if (Platform.isWindows) {
     try {

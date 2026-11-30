@@ -49,21 +49,38 @@ Future<(int?, String)> unpack(
       outputPath.createSync(recursive: true);
     }
 
-    final pkg = CoffeePackage.openMem(bytes);
+    final canonicalRoot = p.canonicalize(outputPath.path);
+    final zip = CoffeeZipReader.openMem(bytes);
     var xmlCount = 0;
     try {
-      for (final rawPath in pkg.partPaths) {
-        final rel = rawPath.startsWith('/') ? rawPath.substring(1) : rawPath;
-        final outFile = File(p.join(outputPath.path, rel));
+      final count = zip.entryCount;
+      for (var i = 0; i < count; i++) {
+        final rawPath = zip.entryName(i).replaceAll(r'\', '/');
+        var rel = rawPath;
+        while (rel.startsWith('/')) {
+          rel = rel.substring(1);
+        }
+        if (rel.isEmpty || rel.endsWith('/')) {
+          continue;
+        }
+        if (rel.split('/').contains('..')) {
+          throw FormatException('Unsafe ZIP entry path: $rawPath');
+        }
+        final outPath = p.join(outputPath.path, rel);
+        final canonicalOut = p.canonicalize(outPath);
+        if (!p.isWithin(canonicalRoot, canonicalOut)) {
+          throw FormatException('ZIP entry escapes output directory: $rawPath');
+        }
+        final outFile = File(outPath);
         outFile.parent.createSync(recursive: true);
-        outFile.writeAsBytesSync(pkg.readPart(rawPath));
+        outFile.writeAsBytesSync(zip.readEntry(i));
         final ext = p.extension(rel).toLowerCase();
         if (ext == '.xml' || ext == '.rels') {
           xmlCount++;
         }
       }
     } finally {
-      pkg.close();
+      zip.close();
     }
 
     return (null, 'Unpacked $inputFile ($xmlCount XML files)$extra');

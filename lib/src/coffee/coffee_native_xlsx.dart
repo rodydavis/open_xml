@@ -98,6 +98,10 @@ final class _XlsxFns {
       .lookupFunction<Int Function(Pointer<Void>, Size, Uint32, Uint32),
           int Function(Pointer<Void>, int, int, int)>(
           'coffee_xlsx_ffi_get_cell_type');
+  final int Function(Pointer<Void>, int, int, int) getCellCachedType = coffeeLib
+      .lookupFunction<Int Function(Pointer<Void>, Size, Uint32, Uint32),
+          int Function(Pointer<Void>, int, int, int)>(
+          'coffee_xlsx_ffi_get_cell_cached_type');
   final int Function(Pointer<Void>, int, int, int, Pointer<Double>) getNumber =
       coffeeLib.lookupFunction<
           Int Function(Pointer<Void>, Size, Uint32, Uint32, Pointer<Double>),
@@ -151,14 +155,64 @@ final class _XlsxFns {
           Pointer<Pointer<Utf8>>),
       int Function(Pointer<Void>, int, int, int, Pointer<Pointer<Utf8>>,
           Pointer<Pointer<Utf8>>)>('coffee_xlsx_ffi_get_comment');
+  final int Function(
+      Pointer<Void>,
+      int,
+      int,
+      int,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      int) addHyperlinkEx = coffeeLib.lookupFunction<
+      Int Function(Pointer<Void>, Size, Size, Size, Pointer<Utf8>,
+          Pointer<Utf8>, Int),
+      int Function(Pointer<Void>, int, int, int, Pointer<Utf8>, Pointer<Utf8>,
+          int)>('coffee_xlsx_ffi_add_hyperlink_ex');
+  final int Function(Pointer<Void>, int) hyperlinkCount = coffeeLib
+      .lookupFunction<Size Function(Pointer<Void>, Size),
+          int Function(Pointer<Void>, int)>('coffee_xlsx_ffi_hyperlink_count');
+  final int Function(
+      Pointer<Void>,
+      int,
+      int,
+      Pointer<Size>,
+      Pointer<Size>,
+      Pointer<Pointer<Utf8>>,
+      Pointer<Pointer<Utf8>>,
+      Pointer<Int>) getHyperlink = coffeeLib.lookupFunction<
+      Int Function(Pointer<Void>, Size, Size, Pointer<Size>, Pointer<Size>,
+          Pointer<Pointer<Utf8>>, Pointer<Pointer<Utf8>>, Pointer<Int>),
+      int Function(Pointer<Void>, int, int, Pointer<Size>, Pointer<Size>,
+          Pointer<Pointer<Utf8>>, Pointer<Pointer<Utf8>>, Pointer<Int>)>(
+      'coffee_xlsx_ffi_get_hyperlink');
+  final int Function(
+      Pointer<Void>,
+      int,
+      int,
+      Pointer<Size>,
+      Pointer<Size>,
+      Pointer<Pointer<Utf8>>,
+      Pointer<Pointer<Utf8>>) commentAt = coffeeLib.lookupFunction<
+      Int Function(Pointer<Void>, Size, Size, Pointer<Size>, Pointer<Size>,
+          Pointer<Pointer<Utf8>>, Pointer<Pointer<Utf8>>),
+      int Function(Pointer<Void>, int, int, Pointer<Size>, Pointer<Size>,
+          Pointer<Pointer<Utf8>>, Pointer<Pointer<Utf8>>)>(
+      'coffee_xlsx_ffi_comment_at');
 }
 
 final _xlsxFns = _XlsxFns();
 
 /// Native SpreadsheetML (.xlsx) wrapper backed by `coffee_xlsx_ffi_*`.
 class CoffeeXlsx {
+  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((handle) {
+    if (handle != nullptr) {
+      _xlsxFns.close(handle);
+    }
+  });
+
   Pointer<Void> _handle;
-  CoffeeXlsx._(this._handle);
+  CoffeeXlsx._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   Pointer<Void> get _ptr {
     if (_handle == nullptr) {
@@ -210,7 +264,7 @@ class CoffeeXlsx {
 
   String sheetName(int sheetIndex) {
     final ptr = _xlsxFns.sheetName(_ptr, sheetIndex);
-    return ptr == nullptr ? '' : ptr.toDartString();
+    return ptr == nullptr ? '' : decodeNativeUtf8(ptr);
   }
 
   List<String> get sheetNames =>
@@ -307,6 +361,9 @@ class CoffeeXlsx {
   int cellType(int sheetIndex, int row, int col) =>
       _xlsxFns.getCellType(_ptr, sheetIndex, row, col);
 
+  int getCellCachedType(int sheet, int row, int col) =>
+      _xlsxFns.getCellCachedType(_ptr, sheet, row, col);
+
   double getNumber(int sheetIndex, int row, int col) => using((arena) {
         final out = arena<Double>();
         checkCoffeeStatus(
@@ -375,6 +432,68 @@ class CoffeeXlsx {
         );
       });
 
+  void addHyperlinkEx(
+    int sheet,
+    int row,
+    int col,
+    String target, {
+    String? display,
+    bool isExternal = true,
+  }) =>
+      using((arena) {
+        checkCoffeeStatus(
+          _xlsxFns.addHyperlinkEx(
+            _ptr,
+            sheet,
+            row,
+            col,
+            target.toNativeUtf8(allocator: arena),
+            optUtf8(arena, display),
+            isExternal ? 1 : 0,
+          ),
+          'xlsx.addHyperlinkEx',
+        );
+      });
+
+  int hyperlinkCount(int sheet) => _xlsxFns.hyperlinkCount(_ptr, sheet);
+
+  CoffeeXlsxHyperlink getHyperlink(int sheet, int index) => using((arena) {
+        final outRow = arena<Size>();
+        final outCol = arena<Size>();
+        final outTarget = arena<Pointer<Utf8>>();
+        final outDisplay = arena<Pointer<Utf8>>();
+        final outIsExternal = arena<Int>();
+        checkCoffeeStatus(
+          _xlsxFns.getHyperlink(
+            _ptr,
+            sheet,
+            index,
+            outRow,
+            outCol,
+            outTarget,
+            outDisplay,
+            outIsExternal,
+          ),
+          'xlsx.getHyperlink',
+        );
+        final targetPtr = outTarget.value;
+        final displayPtr = outDisplay.value;
+        try {
+          final disp =
+              displayPtr == nullptr ? null : decodeNativeUtf8(displayPtr);
+          return CoffeeXlsxHyperlink(
+            row: outRow.value,
+            col: outCol.value,
+            target: targetPtr == nullptr ? '' : decodeNativeUtf8(targetPtr),
+            display: (disp == null || disp.isEmpty) ? null : disp,
+            isExternal: outIsExternal.value != 0,
+          );
+        } finally {
+          if (targetPtr != nullptr) _xlsxFns.strFree(targetPtr);
+          if (displayPtr != nullptr) _xlsxFns.strFree(displayPtr);
+        }
+      });
+
   void setComment(
     int sheetIndex,
     int row,
@@ -405,14 +524,54 @@ class CoffeeXlsx {
         final st = _xlsxFns.getComment(
             _ptr, sheetIndex, row, col, outAuthor, outText);
         if (st != 0) return null;
-        return CoffeeXlsxComment(
-          author: takeNativeString(outAuthor.value, _xlsxFns.strFree),
-          text: takeNativeString(outText.value, _xlsxFns.strFree),
+        final authorPtr = outAuthor.value;
+        final textPtr = outText.value;
+        try {
+          return CoffeeXlsxComment(
+            author: authorPtr == nullptr ? '' : decodeNativeUtf8(authorPtr),
+            text: textPtr == nullptr ? '' : decodeNativeUtf8(textPtr),
+          );
+        } finally {
+          if (authorPtr != nullptr) _xlsxFns.strFree(authorPtr);
+          if (textPtr != nullptr) _xlsxFns.strFree(textPtr);
+        }
+      });
+
+  CoffeeXlsxCommentAt commentAt(int sheet, int index) => using((arena) {
+        final outRow = arena<Size>();
+        final outCol = arena<Size>();
+        final outAuthor = arena<Pointer<Utf8>>();
+        final outText = arena<Pointer<Utf8>>();
+        checkCoffeeStatus(
+          _xlsxFns.commentAt(
+            _ptr,
+            sheet,
+            index,
+            outRow,
+            outCol,
+            outAuthor,
+            outText,
+          ),
+          'xlsx.commentAt',
         );
+        final authorPtr = outAuthor.value;
+        final textPtr = outText.value;
+        try {
+          return CoffeeXlsxCommentAt(
+            row: outRow.value,
+            col: outCol.value,
+            author: authorPtr == nullptr ? '' : decodeNativeUtf8(authorPtr),
+            text: textPtr == nullptr ? '' : decodeNativeUtf8(textPtr),
+          );
+        } finally {
+          if (authorPtr != nullptr) _xlsxFns.strFree(authorPtr);
+          if (textPtr != nullptr) _xlsxFns.strFree(textPtr);
+        }
       });
 
   void close() {
     if (_handle != nullptr) {
+      _finalizer.detach(this);
       _xlsxFns.close(_handle);
       _handle = nullptr;
     }

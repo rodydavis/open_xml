@@ -9,8 +9,16 @@ import 'coffee_web_runtime.dart';
 
 /// Web SpreadsheetML (.xlsx) wrapper backed by `coffee_xlsx_ffi_*`.
 class CoffeeXlsx {
+  static final Finalizer<int> _finalizer = Finalizer((handle) {
+    if (handle != 0) {
+      webAbi.callVoid('coffee_xlsx_ffi_close', [handle.toJS]);
+    }
+  });
+
   int _handle;
-  CoffeeXlsx._(this._handle);
+  CoffeeXlsx._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   int get _ptr {
     if (_handle == 0) {
@@ -190,6 +198,10 @@ class CoffeeXlsx {
       'coffee_xlsx_ffi_get_cell_type',
       [_ptr.toJS, sheetIndex.toJS, row.toJS, col.toJS]);
 
+  int getCellCachedType(int sheet, int row, int col) => webAbi.callInt(
+      'coffee_xlsx_ffi_get_cell_cached_type',
+      [_ptr.toJS, sheet.toJS, row.toJS, col.toJS]);
+
   double getNumber(int sheetIndex, int row, int col) => webAbi.withScope((s) {
         final out = s.zeroF64();
         checkCoffeeStatus(
@@ -273,6 +285,80 @@ class CoffeeXlsx {
         );
       });
 
+  void addHyperlinkEx(
+    int sheet,
+    int row,
+    int col,
+    String target, {
+    String? display,
+    bool isExternal = true,
+  }) =>
+      webAbi.withScope((s) {
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_xlsx_ffi_add_hyperlink_ex',
+            [
+              _ptr.toJS,
+              sheet.toJS,
+              row.toJS,
+              col.toJS,
+              s.str(target),
+              s.optStr(display),
+              (isExternal ? 1 : 0).toJS,
+            ],
+          ),
+          'xlsx.addHyperlinkEx',
+        );
+      });
+
+  int hyperlinkCount(int sheet) => webAbi
+      .callU32('coffee_xlsx_ffi_hyperlink_count', [_ptr.toJS, sheet.toJS]);
+
+  CoffeeXlsxHyperlink getHyperlink(int sheet, int index) =>
+      webAbi.withScope((s) {
+        final outRow = s.zeroU32();
+        final outCol = s.zeroU32();
+        final outTarget = s.zeroU32();
+        final outDisplay = s.zeroU32();
+        final outIsExternal = s.zeroI32();
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_xlsx_ffi_get_hyperlink',
+            [
+              _ptr.toJS,
+              sheet.toJS,
+              index.toJS,
+              outRow.toJS,
+              outCol.toJS,
+              outTarget.toJS,
+              outDisplay.toJS,
+              outIsExternal.toJS,
+            ],
+          ),
+          'xlsx.getHyperlink',
+        );
+        final targetPtr = webAbi.rt.readU32(outTarget);
+        final displayPtr = webAbi.rt.readU32(outDisplay);
+        try {
+          final disp =
+              displayPtr == 0 ? null : webAbi.rt.readCString(displayPtr);
+          return CoffeeXlsxHyperlink(
+            row: webAbi.rt.readU32(outRow),
+            col: webAbi.rt.readU32(outCol),
+            target: targetPtr == 0 ? '' : webAbi.rt.readCString(targetPtr),
+            display: (disp == null || disp.isEmpty) ? null : disp,
+            isExternal: webAbi.rt.readI32(outIsExternal) != 0,
+          );
+        } finally {
+          if (targetPtr != 0) {
+            webAbi.callVoid('coffee_xlsx_ffi_str_free', [targetPtr.toJS]);
+          }
+          if (displayPtr != 0) {
+            webAbi.callVoid('coffee_xlsx_ffi_str_free', [displayPtr.toJS]);
+          }
+        }
+      });
+
   void setComment(
     int sheetIndex,
     int row,
@@ -316,16 +402,65 @@ class CoffeeXlsx {
           ],
         );
         if (st != 0) return null;
-        return CoffeeXlsxComment(
-          author: webAbi.takeString(
-              webAbi.rt.readU32(outAuthor), 'coffee_xlsx_ffi_str_free'),
-          text: webAbi.takeString(
-              webAbi.rt.readU32(outText), 'coffee_xlsx_ffi_str_free'),
+        final authorPtr = webAbi.rt.readU32(outAuthor);
+        final textPtr = webAbi.rt.readU32(outText);
+        try {
+          return CoffeeXlsxComment(
+            author: authorPtr == 0 ? '' : webAbi.rt.readCString(authorPtr),
+            text: textPtr == 0 ? '' : webAbi.rt.readCString(textPtr),
+          );
+        } finally {
+          if (authorPtr != 0) {
+            webAbi.callVoid('coffee_xlsx_ffi_str_free', [authorPtr.toJS]);
+          }
+          if (textPtr != 0) {
+            webAbi.callVoid('coffee_xlsx_ffi_str_free', [textPtr.toJS]);
+          }
+        }
+      });
+
+  CoffeeXlsxCommentAt commentAt(int sheet, int index) => webAbi.withScope((s) {
+        final outRow = s.zeroU32();
+        final outCol = s.zeroU32();
+        final outAuthor = s.zeroU32();
+        final outText = s.zeroU32();
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_xlsx_ffi_comment_at',
+            [
+              _ptr.toJS,
+              sheet.toJS,
+              index.toJS,
+              outRow.toJS,
+              outCol.toJS,
+              outAuthor.toJS,
+              outText.toJS,
+            ],
+          ),
+          'xlsx.commentAt',
         );
+        final authorPtr = webAbi.rt.readU32(outAuthor);
+        final textPtr = webAbi.rt.readU32(outText);
+        try {
+          return CoffeeXlsxCommentAt(
+            row: webAbi.rt.readU32(outRow),
+            col: webAbi.rt.readU32(outCol),
+            author: authorPtr == 0 ? '' : webAbi.rt.readCString(authorPtr),
+            text: textPtr == 0 ? '' : webAbi.rt.readCString(textPtr),
+          );
+        } finally {
+          if (authorPtr != 0) {
+            webAbi.callVoid('coffee_xlsx_ffi_str_free', [authorPtr.toJS]);
+          }
+          if (textPtr != 0) {
+            webAbi.callVoid('coffee_xlsx_ffi_str_free', [textPtr.toJS]);
+          }
+        }
       });
 
   void close() {
     if (_handle != 0) {
+      _finalizer.detach(this);
       webAbi.callVoid('coffee_xlsx_ffi_close', [_handle.toJS]);
       _handle = 0;
     }

@@ -9,8 +9,16 @@ import 'coffee_web_runtime.dart';
 
 /// Web OPC ZIP package wrapper backed by `coffee_pkg_ffi_*` WASM exports.
 class CoffeePackage {
+  static final Finalizer<int> _finalizer = Finalizer((handle) {
+    if (handle != 0) {
+      webAbi.callVoid('coffee_pkg_ffi_close', [handle.toJS]);
+    }
+  });
+
   int _handle;
-  CoffeePackage._(this._handle);
+  CoffeePackage._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   int get _ptr {
     if (_handle == 0) {
@@ -129,6 +137,7 @@ class CoffeePackage {
 
   void close() {
     if (_handle != 0) {
+      _finalizer.detach(this);
       webAbi.callVoid('coffee_pkg_ffi_close', [_handle.toJS]);
       _handle = 0;
     }
@@ -164,8 +173,16 @@ class CoffeeValidator {
 
 /// Web raw ZIP archive builder backed by `coffee_zip_ffi_*` WASM exports.
 class CoffeeZipBuilder {
+  static final Finalizer<int> _finalizer = Finalizer((handle) {
+    if (handle != 0) {
+      webAbi.callVoid('coffee_zip_ffi_builder_free', [handle.toJS]);
+    }
+  });
+
   int _handle;
-  CoffeeZipBuilder._(this._handle);
+  CoffeeZipBuilder._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   int get _ptr {
     if (_handle == 0) {
@@ -214,8 +231,112 @@ class CoffeeZipBuilder {
 
   void close() {
     if (_handle != 0) {
+      _finalizer.detach(this);
       webAbi.callVoid('coffee_zip_ffi_builder_free', [_handle.toJS]);
       _handle = 0;
+    }
+  }
+}
+
+final class _WebZipReaderToken {
+  final int handle;
+  final int bufPtr;
+  final int bufCap;
+  const _WebZipReaderToken(this.handle, this.bufPtr, this.bufCap);
+}
+
+/// Web raw ZIP archive reader backed by `coffee_zip_ffi_reader_*` WASM exports.
+class CoffeeZipReader {
+  static final Finalizer<_WebZipReaderToken> _finalizer = Finalizer((token) {
+    if (token.handle != 0) {
+      webAbi.callVoid('coffee_zip_ffi_reader_close', [token.handle.toJS]);
+    }
+    if (token.bufPtr != 0) {
+      webAbi.rt.free(token.bufPtr, token.bufCap);
+    }
+  });
+
+  int _handle;
+  int _bufPtr;
+  int _bufCap;
+  CoffeeZipReader._(this._handle, this._bufPtr, this._bufCap) {
+    _finalizer.attach(
+      this,
+      _WebZipReaderToken(_handle, _bufPtr, _bufCap),
+      detach: this,
+    );
+  }
+
+  int get _ptr {
+    if (_handle == 0) {
+      throw const CoffeeException(-1, 'CoffeeZipReader is closed');
+    }
+    return _handle;
+  }
+
+  /// Opens an in-memory raw ZIP archive for entry enumeration and extraction.
+  static CoffeeZipReader openMem(Uint8List bytes) {
+    final cap = bytes.isEmpty ? 1 : bytes.length;
+    final bufPtr = webAbi.rt.writeBytes(bytes);
+    final h = webAbi.callU32(
+      'coffee_zip_ffi_reader_open',
+      [bufPtr.toJS, bytes.length.toJS],
+    );
+    if (h == 0) {
+      webAbi.rt.free(bufPtr, cap);
+      throw const CoffeeException(-2, 'zip.readerOpen failed');
+    }
+    return CoffeeZipReader._(h, bufPtr, cap);
+  }
+
+  int get entryCount =>
+      webAbi.callU32('coffee_zip_ffi_reader_count', [_ptr.toJS]);
+
+  String entryName(int index) => webAbi.withScope((s) {
+        final outName = s.zeroU32();
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_zip_ffi_reader_entry_name',
+            [_ptr.toJS, index.toJS, outName.toJS],
+          ),
+          'zip.entryName',
+        );
+        return webAbi.takeString(
+          webAbi.rt.readU32(outName),
+          'coffee_zip_ffi_str_free',
+        );
+      });
+
+  Uint8List readEntry(int index) => webAbi.withScope((s) {
+        final outData = s.zeroU32();
+        final outSize = s.zeroU32();
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_zip_ffi_reader_entry_read',
+            [_ptr.toJS, index.toJS, outData.toJS, outSize.toJS],
+          ),
+          'zip.readEntry',
+        );
+        return webAbi.takeBytes(
+          webAbi.rt.readU32(outData),
+          webAbi.rt.readU32(outSize),
+          'coffee_zip_ffi_mem_free',
+        );
+      });
+
+  List<String> get entryNames =>
+      List<String>.generate(entryCount, entryName, growable: false);
+
+  void close() {
+    if (_handle != 0) {
+      _finalizer.detach(this);
+      webAbi.callVoid('coffee_zip_ffi_reader_close', [_handle.toJS]);
+      _handle = 0;
+    }
+    if (_bufPtr != 0) {
+      webAbi.rt.free(_bufPtr, _bufCap);
+      _bufPtr = 0;
+      _bufCap = 0;
     }
   }
 }

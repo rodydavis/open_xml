@@ -3,7 +3,7 @@
 
 export 'coffee_native_docx.dart' show CoffeeDocx;
 export 'coffee_native_pkg.dart'
-    show CoffeePackage, CoffeeValidator, CoffeeZipBuilder;
+    show CoffeePackage, CoffeeValidator, CoffeeZipBuilder, CoffeeZipReader;
 export 'coffee_native_pptx.dart' show CoffeePptx;
 export 'coffee_native_xlsx.dart' show CoffeeXlsx;
 

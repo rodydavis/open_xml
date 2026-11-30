@@ -74,55 +74,37 @@ doc.addParagraph(
 
 ## Comments
 
-You can insert comments targeting a specific text range:
+You can create a comment on a `WordDocument` and attach it to a `Paragraph`:
 
 ```dart
+final comment = doc.addComment(
+  'This is a comment on the text',
+  author: 'Author Name',
+  initials: 'AN',
+);
+
 doc.addParagraph(
   Paragraph()
-    ..addComment(
-      author: 'Author Name',
-      text: 'This is a comment on the text',
-      initials: 'AN',
-      run: Run(text: 'commented text'),
-    ),
+    ..addRun(Run(text: 'commented text'))
+    ..addComment(comment),
 );
-```
-
----
-
-## Markdown Conversion
-
-You can generate a `.docx` document directly from Markdown, or extract Markdown from an existing `.docx`.
-
-### 1. Markdown to Docx
-```dart
-final markdown = '''
-# Heading 1
-This is a paragraph with **bold** and *italic* text.
-''';
-
-await doc.addMarkdown(markdown);
-```
-
-### 2. Docx to Markdown
-```dart
-final existingDoc = await WordDocument.open(fs.file('my_doc.docx'));
-final markdownText = existingDoc.toMarkdown();
-print(markdownText);
 ```
 
 ---
 
 ## Parsing Docx Files
 
-You can extract text nodes or navigate through paragraphs in existing documents:
+You can open an existing `.docx` file and read its full plain text or iterate over its paragraphs:
 
 ```dart
 final existingDoc = await WordDocument.open(fs.file('my_doc.docx'));
 
-// Iterate over text runs
-for (final text in existingDoc.parseText()) {
-  print(text);
+// Full document text
+print(existingDoc.text);
+
+// Iterate over paragraphs
+for (final paragraph in existingDoc.paragraphs) {
+  print(paragraph.text);
 }
 ```
 

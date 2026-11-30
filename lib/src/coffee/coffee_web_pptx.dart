@@ -9,8 +9,16 @@ import 'coffee_web_runtime.dart';
 
 /// Web PresentationML (.pptx) wrapper backed by `coffee_pptx_ffi_*`.
 class CoffeePptx {
+  static final Finalizer<int> _finalizer = Finalizer((handle) {
+    if (handle != 0) {
+      webAbi.callVoid('coffee_pptx_ffi_close', [handle.toJS]);
+    }
+  });
+
   int _handle;
-  CoffeePptx._(this._handle);
+  CoffeePptx._(this._handle) {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   int get _ptr {
     if (_handle == 0) {
@@ -394,6 +402,36 @@ class CoffeePptx {
         );
       });
 
+  String? getCoreProp(String key) => webAbi.withScope((s) {
+        final ptr = webAbi.callU32(
+          'coffee_pptx_ffi_get_core_prop',
+          [_ptr.toJS, s.str(key)],
+        );
+        return webAbi.takeNullableString(ptr, 'coffee_pptx_ffi_str_free');
+      });
+
+  void setShapeTextAlign(
+    int slideIndex,
+    int shapeIndex, {
+    String? hAlign,
+    String? vAnchor,
+  }) =>
+      webAbi.withScope((s) {
+        checkCoffeeStatus(
+          webAbi.callInt(
+            'coffee_pptx_ffi_shape_set_text_align',
+            [
+              _ptr.toJS,
+              slideIndex.toJS,
+              shapeIndex.toJS,
+              s.optStr(hAlign),
+              s.optStr(vAnchor),
+            ],
+          ),
+          'pptx.setShapeTextAlign',
+        );
+      });
+
   void setNotes(int slideIndex, String notesUtf8) => webAbi.withScope((s) {
         checkCoffeeStatus(
           webAbi.callInt('coffee_pptx_ffi_set_notes',
@@ -450,6 +488,7 @@ class CoffeePptx {
 
   void close() {
     if (_handle != 0) {
+      _finalizer.detach(this);
       webAbi.callVoid('coffee_pptx_ffi_close', [_handle.toJS]);
       _handle = 0;
     }

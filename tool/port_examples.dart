@@ -25,7 +25,7 @@ void main() {
     
     // Add test package import
     if (!content.contains("import 'package:test/test.dart';")) {
-      content = "import 'package:test/test.dart';\n" + content;
+      content = "import 'package:test/test.dart';\n$content";
     }
 
     // Fix paths
@@ -46,7 +46,6 @@ void main() {
     final match = mainRegex.firstMatch(content);
     
     if (match != null) {
-      final isAsync = match.group(2) != null;
       final testName = p.basenameWithoutExtension(file.path);
       
       content = content.replaceFirst(

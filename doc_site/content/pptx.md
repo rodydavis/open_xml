@@ -49,10 +49,10 @@ slide.addNote('Remember to smile when talking about services.');
 Slides can have custom backgrounds:
 ```dart
 // Solid color background
-slide.addSolidBackground('FF0000'); // Red
+slide.setBackground(SolidColorBackground(OpenXmlColor.hex('FF0000')));
 
 // Image background
-slide.addImageBackground(fs.file('assets/bg.jpg'));
+slide.setBackground(ImageBackground('assets/bg.jpg'));
 ```
 
 ---
@@ -64,7 +64,7 @@ One of the most powerful features of `open_xml` is using an existing `.pptx` tem
 ### 1. Generate Bindings
 Run the generator script in your terminal:
 ```dart
-dart run open_xml:pptx_type_generator --input templates/theme.pptx --output lib/theme_bindings.dart --class-name ThemePresentation
+dart run tool/pptx_type_generator.dart --input templates/theme.pptx --output lib/theme_bindings.dart --class-name ThemePresentation
 ```
 
 ### 2. Use Bindings in Code
@@ -76,10 +76,10 @@ void main() async {
   final pres = await Presentation.open(fs.file('templates/theme.pptx'));
   final myPres = ThemePresentation(pres);
 
-  // The generated method perfectly matches the 'Title and Content' layout from your PowerPoint template
+  // The generated method matches the 'Title and Content' layout from your PowerPoint template
   myPres.addTitleAndContentSlide(
     title: 'Q1 Review'.toTextRun(),
-    content: 'All goals met!'.toTextRun(),
+    bullets: ['All goals met!'.toTextRun()],
   );
 
   await pres.save(fs.file('generated_theme.pptx'));
@@ -88,19 +88,18 @@ void main() async {
 
 ---
 
-## Markdown to PPTX
+## Reading Existing Presentations
 
-Convert markdown structures (where Headers denote new slides) into presentations:
+Open an existing `.pptx` file to inspect its slides, titles, body text, and speaker notes:
 
 ```dart
-final markdown = '''
-# Slide 1
-This is the first slide.
+final existing = await Presentation.open(fs.file('presentation.pptx'));
 
-# Slide 2
-This is the second slide with some details.
-''';
-
-await pres.addMarkdown(markdown);
+for (final slide in existing.slides) {
+  print('Slide ${slide.index}: ${slide.titles.join(' / ')}');
+  if (slide.notes != null) {
+    print('Notes: ${slide.notes}');
+  }
+}
 ```
 

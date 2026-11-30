@@ -37,6 +37,29 @@ class Workbook {
     }
   }
 
+  static final DateTime _excelEpochUtc = DateTime.utc(1899, 12, 30);
+
+  static double _dateTimeToExcelSerial(DateTime value) {
+    final diffMs = value.toUtc().difference(_excelEpochUtc).inMilliseconds;
+    return diffMs / Duration.millisecondsPerDay;
+  }
+
+  static DateTime _excelSerialToDateTime(double serial) {
+    final ms = (serial * Duration.millisecondsPerDay).round();
+    return _excelEpochUtc.add(Duration(milliseconds: ms));
+  }
+
+  static String _formatCellRef(int row1, int col1) {
+    var colLetter = '';
+    var c = col1;
+    while (c > 0) {
+      c--;
+      colLetter = String.fromCharCode((c % 26) + 65) + colLetter;
+      c ~/= 26;
+    }
+    return '$colLetter$row1';
+  }
+
   void _hydrateFromCoffee(CoffeeXlsx coffeeWb) {
     final sCount = coffeeWb.sheetCount;
     for (var s = 0; s < sCount; s++) {
@@ -51,7 +74,7 @@ class Workbook {
           for (var c = 0; c <= range.c1; c++) {
             final t = coffeeWb.cellType(s, r, c);
             if (t == 0) {
-              row.addCell('');
+              row.addCell(null);
               continue;
             }
             hasAnyCell = true;
@@ -63,9 +86,8 @@ class Workbook {
           if (hasAnyCell) {
             // Trim trailing blank cells added while scanning up to range.c1.
             while (row.cells.isNotEmpty &&
-                row.cells.last.value == '' &&
-                row.cells.last.formula == null &&
-                coffeeWb.cellType(s, r, row.cells.length - 1) == 0) {
+                row.cells.last.value == null &&
+                row.cells.last.formula == null) {
               row.cells.removeLast();
             }
             ws.rows.add(row);
@@ -73,15 +95,21 @@ class Workbook {
         }
       }
 
-      if (coffeeWb.commentCount(s) > 0 && !range.isEmpty) {
-        for (var r = range.r0; r <= range.r1; r++) {
-          for (var c = range.c0; c <= range.c1; c++) {
-            final cm = coffeeWb.getComment(s, r, c);
-            if (cm != null) {
-              ws.addComment(r + 1, c + 1, cm.text, author: cm.author);
-            }
-          }
+      final hlCount = coffeeWb.hyperlinkCount(s);
+      for (var h = 0; h < hlCount; h++) {
+        final hl = coffeeWb.getHyperlink(s, h);
+        final ref = _formatCellRef(hl.row + 1, hl.col + 1);
+        if (hl.isExternal) {
+          ws.addHyperlink(ref, url: hl.target, location: hl.display);
+        } else {
+          ws.addHyperlink(ref, location: hl.target);
         }
+      }
+
+      final cmCount = coffeeWb.commentCount(s);
+      for (var i = 0; i < cmCount; i++) {
+        final cm = coffeeWb.commentAt(s, i);
+        ws.addComment(cm.row + 1, cm.col + 1, cm.text, author: cm.author);
       }
 
       _worksheets.add(ws);
@@ -90,20 +118,38 @@ class Workbook {
 
   dynamic _readCellValue(CoffeeXlsx wb, int s, int r, int c, int cellType) {
     switch (cellType) {
+      case 0: // BLANK
+        return null;
       case 1: // NUMBER
-      case 6: // DATETIME
         return wb.getNumber(s, r, c);
+      case 6: // DATETIME
+        return _excelSerialToDateTime(wb.getNumber(s, r, c));
       case 2: // STRING
       case 3: // RICH_STRING
         return wb.getString(s, r, c);
       case 4: // BOOL
         return wb.getBool(s, r, c);
       case 7: // FORMULA
-        try {
-          return wb.getNumber(s, r, c);
-        } catch (_) {
-          return wb.getDisplayString(s, r, c);
-        }
+        return _readFormulaCachedValue(wb, s, r, c);
+      default:
+        return wb.getDisplayString(s, r, c);
+    }
+  }
+
+  dynamic _readFormulaCachedValue(CoffeeXlsx wb, int s, int r, int c) {
+    final cachedType = wb.getCellCachedType(s, r, c);
+    switch (cachedType) {
+      case 0: // BLANK
+        return null;
+      case 1: // NUMBER
+        return wb.getNumber(s, r, c);
+      case 6: // DATETIME
+        return _excelSerialToDateTime(wb.getNumber(s, r, c));
+      case 2: // STRING
+      case 3: // RICH_STRING
+        return wb.getString(s, r, c);
+      case 4: // BOOL
+        return wb.getBool(s, r, c);
       default:
         return wb.getDisplayString(s, r, c);
     }
@@ -144,11 +190,20 @@ class Workbook {
             if (cell.formula != null) {
               hasFormulas = true;
               coffeeWb.setFormula(sIdx, r0, c0, cell.formula!);
+            } else if (cell.value == null) {
+              continue;
             } else if (cell.value is bool) {
               coffeeWb.setBool(sIdx, r0, c0, cell.value as bool);
+            } else if (cell.value is DateTime) {
+              coffeeWb.setNumber(
+                sIdx,
+                r0,
+                c0,
+                _dateTimeToExcelSerial(cell.value as DateTime),
+              );
             } else if (cell.value is num) {
               coffeeWb.setNumber(sIdx, r0, c0, (cell.value as num).toDouble());
-            } else if (cell.value != null) {
+            } else {
               coffeeWb.setString(sIdx, r0, c0, cell.value.toString());
             }
           }
@@ -157,21 +212,20 @@ class Workbook {
         for (final link in sheet.hyperlinks) {
           final coords = _parseCellRef(link.cellRef);
           if (coords == null) continue;
-          final target = link.url ??
-              (link.location != null
-                  ? (link.location!.startsWith('#')
-                      ? link.location!
-                      : '#${link.location!}')
-                  : null);
-          if (target != null) {
-            coffeeWb.addHyperlink(
-              sIdx,
-              coords.$1,
-              coords.$2,
-              target,
-              display: link.location,
-            );
-          }
+          final isExternal = link.url != null;
+          final rawTarget = isExternal ? link.url : link.location;
+          if (rawTarget == null || rawTarget.isEmpty) continue;
+          final target = !isExternal && rawTarget.startsWith('#')
+              ? rawTarget.substring(1)
+              : rawTarget;
+          coffeeWb.addHyperlinkEx(
+            sIdx,
+            coords.$1,
+            coords.$2,
+            target,
+            display: isExternal ? link.location : null,
+            isExternal: isExternal,
+          );
         }
 
         for (final cm in sheet.comments) {

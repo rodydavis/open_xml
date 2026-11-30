@@ -90,17 +90,35 @@ class WipeTransition extends SlideTransition {
 // --- Corner / 8-Direction Transitions ---
 
 class CoverTransition extends SlideTransition {
-  CoverTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
+  final TransitionCornerDirection? direction;
+  CoverTransition({
+    this.direction,
+    super.speed,
+    super.advanceOnClick,
+    super.advanceAfterTime,
+  });
 
   @override
   int get coffeeTransitionKind => 6; // COFFEE_PPTX_TRANS_COVER
+
+  @override
+  String? get coffeeDirection => direction?.value;
 }
 
 class PullTransition extends SlideTransition {
-  PullTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
+  final TransitionCornerDirection? direction;
+  PullTransition({
+    this.direction,
+    super.speed,
+    super.advanceOnClick,
+    super.advanceAfterTime,
+  });
 
   @override
-  int get coffeeTransitionKind => 6; // COFFEE_PPTX_TRANS_COVER
+  int get coffeeTransitionKind => 9; // COFFEE_PPTX_TRANS_PULL
+
+  @override
+  String? get coffeeDirection => direction?.value;
 }
 
 // --- Orientation Transitions (Horizontal/Vertical) ---
@@ -134,7 +152,7 @@ class BlindsTransition extends SlideTransition {
   });
 
   @override
-  int get coffeeTransitionKind => 3; // COFFEE_PPTX_TRANS_WIPE
+  int get coffeeTransitionKind => 10; // COFFEE_PPTX_TRANS_BLINDS
 
   @override
   String? get coffeeDirection => orientation.value;
@@ -150,7 +168,7 @@ class CheckerTransition extends SlideTransition {
   });
 
   @override
-  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
+  int get coffeeTransitionKind => 11; // COFFEE_PPTX_TRANS_CHECKER
 
   @override
   String? get coffeeDirection => orientation.value;
@@ -214,7 +232,7 @@ class CircleTransition extends SlideTransition {
   CircleTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
 
   @override
-  int get coffeeTransitionKind => 7; // COFFEE_PPTX_TRANS_WHEEL
+  int get coffeeTransitionKind => 12; // COFFEE_PPTX_TRANS_CIRCLE
 }
 
 class DissolveTransition extends SlideTransition {
@@ -225,7 +243,7 @@ class DissolveTransition extends SlideTransition {
   });
 
   @override
-  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
+  int get coffeeTransitionKind => 13; // COFFEE_PPTX_TRANS_DISSOLVE
 }
 
 class NewsflashTransition extends SlideTransition {
@@ -236,28 +254,28 @@ class NewsflashTransition extends SlideTransition {
   });
 
   @override
-  int get coffeeTransitionKind => 8; // COFFEE_PPTX_TRANS_ZOOM
+  int get coffeeTransitionKind => 14; // COFFEE_PPTX_TRANS_NEWSFLASH
 }
 
 class PlusTransition extends SlideTransition {
   PlusTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
 
   @override
-  int get coffeeTransitionKind => 4; // COFFEE_PPTX_TRANS_SPLIT
+  int get coffeeTransitionKind => 15; // COFFEE_PPTX_TRANS_PLUS
 }
 
 class RandomTransition extends SlideTransition {
   RandomTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
 
   @override
-  int get coffeeTransitionKind => 1; // COFFEE_PPTX_TRANS_FADE
+  int get coffeeTransitionKind => 16; // COFFEE_PPTX_TRANS_RANDOM
 }
 
 class WedgeTransition extends SlideTransition {
   WedgeTransition({super.speed, super.advanceOnClick, super.advanceAfterTime});
 
   @override
-  int get coffeeTransitionKind => 7; // COFFEE_PPTX_TRANS_WHEEL
+  int get coffeeTransitionKind => 17; // COFFEE_PPTX_TRANS_WEDGE
 }
 
 class DiamondTransition extends SlideTransition {
@@ -268,5 +286,5 @@ class DiamondTransition extends SlideTransition {
   });
 
   @override
-  int get coffeeTransitionKind => 8; // COFFEE_PPTX_TRANS_ZOOM
+  int get coffeeTransitionKind => 18; // COFFEE_PPTX_TRANS_DIAMOND
 }
