@@ -171,7 +171,7 @@
  *   [INCLUDED] 07_xlsx - Layer 5a-1: Spreadsheet Formula Engine (Sec. 18.17 Calc) (23028 LoC)
  *   [INCLUDED] 07_xlsx - Layer 5a-2: SpreadsheetML Workbook, Sheets & Streamer (Sec. 18) (29645 LoC)
  *   [INCLUDED] 08_docx - Layer 5b: WordprocessingML (Sec. 17 Document/Tables/Styles) (19877 LoC)
- *   [INCLUDED] 09_pptx - Layer 5c: PresentationML (Sec. 19 Masters/Layouts/Slides) (19134 LoC)
+ *   [INCLUDED] 09_pptx - Layer 5c: PresentationML (Sec. 19 Masters/Layouts/Slides) (19170 LoC)
  *   [INCLUDED] 12_validate - Layer 6: In-Memory OOXML ZIP/OPC/XSD Validator (16859 LoC)
  *   Compiled Layer Mask: 0x03FF
  */
@@ -163015,13 +163015,6 @@ COFFEE_API char *coffee_pptx_ffi_get_comment(
     return cpptx_c_dup_ffi(cm.text ? cm.text : "");
 }
 
-static size_t cpptx_rn_strlen(const char *s) {
-    size_t n = 0u;
-    if (s == NULL) { return 0u; }
-    while (s[n] != '\0') { n++; }
-    return n;
-}
-
 static void cpptx_rn_copy_fixed(char *dst, size_t cap, const char *src) {
     size_t i = 0u;
     if (cap == 0u || src == NULL) { return; }
@@ -163116,16 +163109,59 @@ static coffee_status cpptx_rn_ensure_para(
     return COFFEE_OK;
 }
 
+static coffee_status cpptx_rn_add_seg(
+    const coffee_allocator *alloc, coffee_dml_para *para,
+    const char *seg, size_t seg_len, const coffee_dml_rpr *rpr) {
+    if (seg_len == 0u) { return COFFEE_OK; }
+    return (coffee_dml_para_add_run(alloc, para, seg, seg_len, rpr) == COFFEE_DML_OK)
+        ? COFFEE_OK : COFFEE_ERR_OOM;
+}
+
+static coffee_status cpptx_rn_next_para(
+    const coffee_allocator *alloc, coffee_dml_shape *sh,
+    const coffee_dml_ppr *inherit_ppr, coffee_dml_para **out_p) {
+    if (coffee_dml_tx_body_add_para(alloc, &sh->tx_body, out_p) != COFFEE_DML_OK) {
+        return COFFEE_ERR_OOM;
+    }
+    if (inherit_ppr->present) { (*out_p)->ppr = *inherit_ppr; }
+    return COFFEE_OK;
+}
+
+static size_t cpptx_rn_trim_cr(const char *s, size_t n) {
+    if (n > 0u && s[n - 1u] == '\r') { return n - 1u; }
+    return n;
+}
+
+static size_t cpptx_rn_scan_line(const char *s, size_t *out_nl) {
+    size_t n = 0u;
+    while (s[n] != '\0' && s[n] != '\n') { n++; }
+    *out_nl = (s[n] == '\n') ? 1u : 0u;
+    return n;
+}
+
+static coffee_status cpptx_rn_append_loop(
+    const coffee_allocator *alloc, coffee_dml_shape *sh,
+    coffee_dml_para *para, const char *text, const coffee_dml_rpr *rpr) {
+    coffee_dml_ppr ppr = para->ppr;
+    size_t pos = 0u, nl = 0u;
+    for (;;) {
+        size_t raw = cpptx_rn_scan_line(text + pos, &nl);
+        coffee_status st = cpptx_rn_add_seg(
+            alloc, para, text + pos, cpptx_rn_trim_cr(text + pos, raw), rpr);
+        if (st != COFFEE_OK || !nl) { return st; }
+        pos += raw + 1u;
+        st = cpptx_rn_next_para(alloc, sh, &ppr, &para);
+        if (st != COFFEE_OK) { return st; }
+    }
+}
+
 static coffee_status cpptx_rn_append(
     coffee_pptx *pres, coffee_dml_shape *sh, const char *text, const coffee_dml_rpr *rpr) {
     const coffee_allocator *alloc = coffee_pptx_allocator(pres);
     coffee_dml_para *para = NULL;
     coffee_status st = cpptx_rn_ensure_para(alloc, sh, &para);
     if (st != COFFEE_OK) { return st; }
-    if (coffee_dml_para_add_run(alloc, para, text, cpptx_rn_strlen(text), rpr) != COFFEE_DML_OK) {
-        return COFFEE_ERR_OOM;
-    }
-    return COFFEE_OK;
+    return cpptx_rn_append_loop(alloc, sh, para, text, rpr);
 }
 
 static coffee_status cpptx_rn_commit(
